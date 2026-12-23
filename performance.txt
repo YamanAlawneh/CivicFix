@@ -1,0 +1,4 @@
+300 concurrent Flask clients / 3000 residents / 20 crews / 5000 initial reports
+POST reports 150 p95 1.777 s, errors 0 under 2s 100.0 %
+GET dashboard 150 p95 0.21 s, errors 0 under 2s 100.0 %
+Total 300 p95 1.719 s, errors 0 under 2s 100.0 %

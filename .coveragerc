@@ -1,0 +1,4 @@
+[run]
+omit = test_*.py,load_test.py,*/.venv/*
+[report]
+fail_under = 70

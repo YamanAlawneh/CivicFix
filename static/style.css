@@ -1,0 +1,266 @@
+* {
+    box-sizing: border-box
+}
+
+body {
+    margin: 0;
+    background: #f2f6f5;
+    color: #162f39;
+    font: 16px/1.65 "Segoe UI", Tahoma, sans-serif
+}
+
+header {
+    background: #103640;
+    color: white
+}
+
+main,
+nav {
+    max-width: 1180px;
+    margin: auto;
+    padding: 18px 4%
+}
+
+nav,
+.row,
+summary {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap
+}
+
+nav strong {
+    font-size: 24px;
+    letter-spacing: -.8px;
+    margin-inline-end: auto
+}
+
+strong span {
+    background: #9cedbb;
+    color: #103640;
+    border-radius: 10px;
+    padding: 0 7px
+}
+
+nav button {
+    background: #24505a
+}
+
+h1 {
+    font-size: clamp(25px, 4vw, 38px);
+    margin: 12px 0
+}
+
+h2 {
+    font-size: 21px;
+    margin: 0 0 14px
+}
+
+h3,
+p {
+    margin: 6px 0
+}
+
+.grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.7fr) minmax(295px, 1fr);
+    gap: 20px;
+    align-items: start
+}
+
+article,
+details {
+    background: white;
+    border: 1px solid #dae5e1;
+    border-radius: 17px;
+    padding: 20px;
+    margin-bottom: 16px;
+    overflow-wrap: anywhere
+}
+
+summary {
+    cursor: pointer;
+    font-weight: bold
+}
+
+form {
+    display: grid;
+    gap: 12px
+}
+
+.row>* {
+    flex: 1;
+    min-width: 0
+}
+
+button,
+input,
+textarea,
+select,
+.btn {
+    font: inherit;
+    border-radius: 9px;
+    border: 1px solid #9caeaf;
+    padding: 9px 13px;
+    background: white;
+    color: inherit;
+    max-width: 100%
+}
+
+input,
+textarea,
+select {
+    width: 100%;
+    display: block
+}
+
+button,
+.btn {
+    cursor: pointer;
+    color: white;
+    background: #006958;
+    border: none;
+    font-weight: 600;
+    text-align: center;
+    text-decoration: none
+}
+
+button:hover,
+.btn:hover {
+    background: #104438
+}
+
+.alt {
+    background: #e4f3ee;
+    color: #005c4e
+}
+
+.alt:hover {
+    background: #cdebe0
+}
+
+:focus-visible {
+    outline: 3px solid #ca7200;
+    outline-offset: 3px
+}
+
+#map {
+    height: 345px;
+    border-radius: 12px;
+    background: #dbe9e6;
+    z-index: 0
+}
+
+small,
+time {
+    color: #465e67
+}
+
+.badge {
+    background: #e4f3ee;
+    color: #005746;
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 14px;
+    font-weight: 600
+}
+
+.item {
+    border-top: 1px solid #dde7e5;
+    padding: 14px 0;
+    margin-top: 10px
+}
+
+#msg:not(:empty) {
+    position: sticky;
+    top: 6px;
+    z-index: 10;
+    background: #fff2cf;
+    color: #5a3800;
+    padding: 14px;
+    border-radius: 12px
+}
+
+a {
+    color: #006557
+}
+
+output {
+    display: block
+}
+
+@media(max-width:750px) {
+    .grid {
+        display: flex;
+        flex-direction: column
+    }
+
+    .grid>* {
+        width: 100%
+    }
+
+    article {
+        padding: 15px
+    }
+
+    #map {
+        height: 265px
+    }
+
+    .row>* {
+        flex-basis: 120px
+    }
+
+    nav {
+        gap: 7px
+    }
+
+    #user {
+        order: 3;
+        width: 100%
+    }
+}
+
+article form {
+    margin-top: 14px
+}
+
+#user form {
+    display: inline
+}
+
+#user button {
+    padding: 5px 10px
+}
+
+aside article {
+    max-height: 760px;
+    overflow: auto
+}
+.leaflet-control-attribution a {text-decoration: underline; color: #00445b}
+
+#map {background:#deecec; height:clamp(335px,48vh,490px)}
+.town {border:1px solid white;background:#16574b;border-radius:50%}
+.town span {position:absolute;left:9px;top:-8px;white-space:nowrap;color:#122e37;font:bold 13px/1.6 "Segoe UI",Tahoma,sans-serif;text-shadow:0 0 3px white,1px 1px white,-1px -1px white}
+.mapLine {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0}
+.mapLine button {font-size:14px;white-space:nowrap}
+
+.password-field { position: relative; }
+.password-field input { padding-inline-end: 50px; }
+.password-field input::-ms-reveal { display: none; }
+#toggle-password {
+    position: absolute;
+    inset-inline-end: 2px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 44px;
+    height: 44px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    background: transparent;
+    color: #235450;
+}
+#toggle-password:hover { background: #e4f3ee; }
+.password-field input[type=password] + button .eye-slash { display: none; }
