@@ -264,3 +264,9 @@ aside article {
 }
 #toggle-password:hover { background: #e4f3ee; }
 .password-field input[type=password] + button .eye-slash { display: none; }
+
+.staff-page {max-width: 610px; margin: 5vh auto;}
+.staff-page h1 {font-size: 26px;}
+.staff-page form, #staff form {grid-template-columns: minmax(0, 1fr);}
+.staff-page select, #staff select {min-width: 0;}
+#user {overflow-wrap: anywhere;}

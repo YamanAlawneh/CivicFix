@@ -1,0 +1,27 @@
+{% set ar = language == 'ar' %}
+<!doctype html>
+<html lang="{{language}}" dir="{{'rtl' if ar else 'ltr'}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CivicFix · {{'دخول الموظفين' if ar else 'Staff sign-in'}}</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header><nav><strong dir="ltr"><span>✓</span> CivicFix</strong></nav></header>
+<main class="staff-page">
+<article>
+<small>{{'دخول الموظفين · حسابات تجريبية' if ar else 'Staff sign-in · Demo accounts'}}</small>
+<h1>{{group or ('جميع الأقسام' if ar else 'All departments')}}</h1>
+<form action="/demo/select" method="post">
+<input type="hidden" name="csrf" value="{{csrf}}">
+<label>{{'حساب الموظف' if ar else 'Staff account'}}
+<select name="sub" required>
+{% for subject,name in accounts %}<option value="{{subject}}">{{name}}</option>{% endfor %}
+</select></label>
+<button>{{'دخول' if ar else 'Sign in'}}</button>
+<a href="/#staff">{{'تغيير القسم' if ar else 'Change department'}}</a>
+</form>
+</article>
+</main>
+</body></html>

@@ -535,3 +535,38 @@ def test_existing_foreign_report_hidden():
         db.execute("update reports set lat=31.77,lon=35.22")
     assert get("map").json == []
     assert len(me()["reports"]) == 1
+
+
+@pytest.mark.parametrize(
+    "group,subject,count",
+    [
+        ("Roads", "crew1", 5),
+        ("Lighting", "crew6", 5),
+        ("Sanitation", "crew11", 5),
+        ("Drainage", "crew16", 5),
+        ("Supervisor", "supervisor", 1),
+        ("Admin", "admin", 1),
+        ("Dispatcher", "dispatcher", 1),
+    ],
+)
+def test_staff_department_filter(group, subject, count):
+    who("1")
+    with c.session_transaction() as session:
+        session.update(staff_group=group, staff_language="en")
+    page = c.get(
+        "/demo/authorize",
+        query_string=dict(
+            client_id=server.CLIENT,
+            redirect_uri=server.CALLBACK,
+            nonce="n",
+            state="s",
+            response_type="code",
+        ),
+    )
+    assert page.status_code == 200
+    assert page.text.count("<option ") == count
+    assert f'value="{subject}"' in page.text
+    other = "admin" if group != "Admin" else "dispatcher"
+    assert c.post("/demo/select", data=dict(csrf="test", sub=other)).status_code == 400
+    who(subject)
+    assert set(me()["staffName"]) == {"ar", "en"}

@@ -69,7 +69,7 @@ const esc = x => String(x ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;'
 const when = x => new Date(x * 1000).toLocaleString(t('ar-JO', 'en-GB'))
 const today = new Date().toISOString().slice(0, 10)
 const input = (name, label, type = 'text', extra = '') => `<label>${label}<input required name="${name}" type="${type}" ${extra}></label>`
-const select = (name, label, options) => `<label>${label}<select name="${name}">${options.map(v=>`<option value="${v}">${l(v)}</option>`).join('')}</select></label>`
+const select = (name, label, options) => `<label>${label}<select name="${name}">${options.map(v=>`<option value="${v}">${name==='crew'?t('طاقم ','Crew ')+v:l(v)}</option>`).join('')}</select></label>`
 const form = (url, body, label) => `<form data-url="${url}">${body}<button>${label}</button></form>`
 let me, points, map, pin
 
@@ -120,7 +120,19 @@ document.addEventListener('click', event => {
 
 function account() {
     const fields = input('email', t('البريد الإلكتروني', 'Email'), 'email') + passwordField()
-    return `<article><h2>${t('حساب المواطن','Resident access')}</h2><form data-url="account/login">${fields}<button>${t('دخول','Sign in')}</button><button class="alt" value="register">${t('إنشاء حساب','Register')}</button></form></article><article><a href="/staff">${t('دخول الموظفين التجريبي ←','Staff demo sign-in →')}</a></article>`
+    return `<article><h2>${t('حساب المواطن','Resident access')}</h2><form data-url="account/login">${fields}<button>${t('دخول','Sign in')}</button><button class="alt" value="register">${t('إنشاء حساب','Register')}</button></form></article><article id="staff">
+        <h2>${t('دخول الموظفين','Staff sign-in')}</h2>
+        <form action="/staff" method="get">
+            <input type="hidden" name="lang" value="${document.documentElement.lang}">
+            <label>${t('القسم أو الوظيفة','Department or role')}
+                <select name="group" required>
+                    <option value="" disabled selected>${t('اختر القسم','Choose department')}</option>
+                    ${Object.entries(me.staffGroups).map(([key,names])=>`<option value="${key}">${esc(names[document.documentElement.lang])}</option>`).join('')}
+                </select>
+            </label>
+            <button class="alt">${t('عرض حسابات القسم','View department accounts')}</button>
+            <small>${t('حسابات تجريبية فقط','Demo accounts only')}</small>
+        </form></article>`
 }
 
 function compose() {
@@ -250,7 +262,7 @@ function draw() {
 async function render() {
     ;
     [me, points] = await Promise.all([api('me'), api('map')])
-    $('#user').innerHTML = me.role ? esc(me.name) + ' ' + form('account/logout', '', t('خروج', 'Sign out')) : ''
+    $('#user').innerHTML = me.role ? esc(me.staffName?.[document.documentElement.lang] ?? me.name) + ' ' + form('account/logout', '', t('خروج', 'Sign out')) : ''
     if(!me.role || me.role==='Resident'){
         jordan ??= await fetch('/static/jordan.json').then(r=>r.json())
         points=points.filter(p=>insideJordan(p.lat,p.lon))
@@ -263,6 +275,10 @@ async function render() {
     if (map) map.remove()
     $('#view').innerHTML = `<h1>${me.role?l(me.role):t('بلاغات الخدمات البلدية','Municipal service reports')}</h1><div class="grid"><section>${['Admin','Supervisor'].includes(me.role)?board():''}${audit}${!me.role||resident?publicMap():''}${reports}</section><aside>${side}</aside></div>`
     if ($('#map')) draw()
+    if (location.hash === '#staff' && $('#staff')) {
+        $('#staff').scrollIntoView()
+        history.replaceState(null, '', '/')
+    }
 }
 document.addEventListener('submit', async e => {
     const f = e.target

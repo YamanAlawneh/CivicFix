@@ -33,6 +33,8 @@ app.config.update(
 tokens = URLSafeTimedSerializer(app.secret_key, salt="verify")
 from config import (
     DEPTS,
+    STAFF_GROUPS,
+    staff_name,
     DISTRICTS,
     HOURS,
     RADIUS_M,
@@ -605,7 +607,7 @@ def public():
 @app.get("/api/me")
 def me():
     u = g.user
-    data = dict(depts=DEPTS, districts=DISTRICTS)
+    data = dict(depts=DEPTS, districts=DISTRICTS, staffGroups=STAFF_GROUPS)
     if not u:
         return data
     uid = u["id"]
@@ -618,6 +620,13 @@ def me():
             uid,
         ),
     )
+    if kind != "Resident":
+        group = (
+            one("select department from crews where id=?", u["crew"])[0]
+            if kind == "Crew"
+            else kind
+        )
+        data["staffName"] = staff_name(group, u["crew"])
     if kind == "Resident":
         data.update(
             reports=rows("select * from reports where owner=? order by id desc", uid),

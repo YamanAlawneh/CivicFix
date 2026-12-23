@@ -2,7 +2,7 @@
 
 import os, secrets, threading, time, logging
 from urllib.parse import urlencode
-from flask import redirect, request, session, render_template_string
+from flask import redirect, request, session, render_template
 from authlib.integrations.flask_client import OAuth
 from authlib.integrations.base_client.errors import OAuthError
 import jwt
@@ -13,6 +13,7 @@ from datetime import datetime, timezone, timedelta
 from werkzeug.serving import make_server
 from app import app, DATA, now, valid, require, one, login, init, tick, sql
 from maintenance import daily
+from config import STAFF_GROUPS, staff_name
 
 PORT = int(os.getenv("CIVIC_PORT", "5000"))
 BASE = f"https://localhost:{PORT}"
@@ -35,6 +36,10 @@ staff = OAuth(app).register(
 
 @app.get("/staff")
 def staff_login():
+    group = request.args.get("group", "")
+    valid(not group or group in STAFF_GROUPS)
+    session["staff_group"] = group
+    session["staff_language"] = "en" if request.args.get("lang") == "en" else "ar"
     return staff.authorize_redirect(CALLBACK)
 
 
@@ -91,12 +96,23 @@ def authorize():
     )
     session["challenge"] = [q["nonce"], q["state"]]
     session.setdefault("csrf", secrets.token_hex(24))
-    return render_template_string(
-        """<!doctype html><html lang="en"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><link rel=stylesheet href="/static/style.css"><title>CivicFix SSO</title><main><article><h1>Municipal SSO · <span lang="ar" dir="rtl">دخول الموظفين</span></h1><p>Test identities only · <span lang="ar" dir="rtl">حسابات تجريبية فقط</span></p><form action="/demo/select" method="post"><input type=hidden name=csrf value="{{csrf}}"><label>Account · <span lang="ar" dir="rtl">الحساب</span><select name=sub>{% for x in accounts %}<option>{{x[0]}}</option>{% endfor %}</select></label><button>Sign in · <span lang="ar" dir="rtl">دخول</span></button></form></article></main>""",
+    group = session.get("staff_group", "")
+    language = session.get("staff_language", "ar")
+    accounts = []
+    for row in sql("""select subject,crew,coalesce(c.department,u.role) as section
+        from users u left join crews c on c.id=u.crew
+        where subject is not null order by u.id"""):
+        if group and row["section"] != group:
+            continue
+        accounts.append(
+            (row["subject"], staff_name(row["section"], row["crew"])[language])
+        )
+    return render_template(
+        "staff.html",
+        language=language,
+        group=STAFF_GROUPS[group][language] if group else "",
+        accounts=accounts,
         csrf=session["csrf"],
-        accounts=sql(
-            "select subject from users where subject is not null order by id desc"
-        ),
     )
 
 
@@ -106,7 +122,13 @@ def select_account():
     valid(challenge)
     nonce, state = challenge
     sub = request.form["sub"]
-    valid(one("select id from users where subject=?", sub))
+    group = session.pop("staff_group", "")
+    account = one(
+        """select coalesce(c.department,u.role) from users u
+                   left join crews c on c.id=u.crew where u.subject=?""",
+        sub,
+    )
+    valid(account and (not group or account[0] == group))
     code = secrets.token_urlsafe()
     codes[code] = (sub, nonce, now() + 60)
     return redirect(CALLBACK + "?" + urlencode(dict(code=code, state=state)))
