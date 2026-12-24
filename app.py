@@ -312,7 +312,7 @@ def near(cat, lat, lon):
 def event(r, action, status, targets=None):
     rid = r["id"]
     sql("update reports set status=? where id=?", status, rid)
-    sql(
+    audit_id = sql(
         "insert into audit(actor,report,event,due,previous,status,created) values(?,?,?,?,?,?,?)",
         (
             None
@@ -325,7 +325,7 @@ def event(r, action, status, targets=None):
         r["status"] if action != "create" else None,
         status,
         now(),
-    )
+    ).lastrowid
     if targets is None:
         targets = [
             x[0]
@@ -343,6 +343,27 @@ def event(r, action, status, targets=None):
             action,
             now(),
         )
+    return audit_id
+
+
+@app.post("/api/reports/<int:rid>/message")
+def crew_message(rid):
+    role("Admin", "Supervisor")
+    r = report(rid)
+    valid(r["status"] in ("Assigned", "In progress") and r["crew"] is not None)
+    require(request.form.get("crew", type=int) == r["crew"], "Crew changed", 409)
+    message = field("message", 500)
+    recipient = one("select id from users where role='Crew' and crew=?", r["crew"])
+    valid(recipient)
+    kind = "manual-warning" if now() > r["due"] else "reminder"
+    audit_id = event(r, kind, r["status"], [])
+    notice_id = sql(
+        "insert into notices(user,report,event,created) values(?,?,?,?)",
+        recipient["id"], rid, kind, now(),
+    ).lastrowid
+    sql("insert into crew_messages(audit_id,notice_id,crew,sender,message) values(?,?,?,?,?)",
+        audit_id, notice_id, r["crew"], g.user["role"], message)
+    return {"sent": True}
 
 
 @app.post("/api/reports")
@@ -441,7 +462,8 @@ def change(rid, action):
         )
         capacity(crew)
         sql("update reports set crew=? where id=?", crew, rid)
-        event(r, action, state)
+        sql("delete from task_acceptance where report=?", rid)
+        event(r, action, "Assigned")
         check_sla(report(rid), now())
         return {}
     if action in ("assign", "reject", "merge"):
@@ -490,11 +512,19 @@ def change(rid, action):
                 rid,
             )
             state = "Assigned"
-    elif action in ("start", "resolve"):
+    elif action in ("accept", "start", "resolve"):
         role("Crew")
         require(g.user["crew"] == r["crew"])
+        if action == "accept":
+            valid(state == "Assigned")
+            require(sql("insert or ignore into task_acceptance values(?,?,?)",
+                        rid, r["crew"], now()).rowcount, "Already accepted", 409)
+            event(r, action, state, [])
+            return {}
         if action == "start":
             valid(state == "Assigned")
+            require(one("select 1 from task_acceptance where report=? and crew=?",
+                        rid, r["crew"]), "Accept task first", 409)
             state = "In progress"
         else:
             valid(state == "In progress")
@@ -618,7 +648,7 @@ def me():
         role=kind,
         name=u["email"] or u["subject"],
         notices=rows(
-            "select n.report,n.event,n.created,case when n.event='reject' and n.user=r.owner then r.reason end as reason from notices n join reports r on r.id=n.report where n.user=? order by n.id desc limit 100",
+            "select n.report,n.event,n.created,m.message,m.sender,m.crew,case when n.event='reject' and n.user=r.owner then r.reason end as reason from notices n left join crew_messages m on m.notice_id=n.id join reports r on r.id=n.report where n.user=? order by n.id desc limit 100",
             uid,
         ),
     )
@@ -639,7 +669,7 @@ def me():
     elif kind == "Crew":
         data.update(
             reports=rows(
-                "select * from reports where crew=? and status in ('Assigned','In progress') order by due",
+                "select r.*,t.accepted from reports r left join task_acceptance t on t.report=r.id and t.crew=r.crew where r.crew=? and r.status in ('Assigned','In progress') order by r.due",
                 u["crew"],
             )
         )
@@ -655,7 +685,7 @@ def me():
                 i for i in near(r["category"], r["lat"], r["lon"]) if i != r["id"]
             ]
     elif kind == "Admin":
-        data.update(audit=rows("select * from audit order by id desc"))
+        data.update(audit=rows("select a.*,m.message,m.sender,m.crew from audit a left join crew_messages m on m.audit_id=a.id order by a.id desc"))
     for r in data.get("reports", []):
         r.pop("owner")
         r["original"] = bool(r["original"])
@@ -704,21 +734,29 @@ def dashboard():
     valid(a < b and dept in DEPTS.values() and (not district or district in DISTRICTS))
     categories = [c for c, d in DEPTS.items() if d == dept]
     placeholders = ",".join("?" for _ in categories)
-    return dict(
+    cutoff = now()
+    filters = f"""category in ({placeholders}) and triaged>=? and triaged<?
+                  and (?='' or district=?)"""
+    args = (*categories, a, b, district, district)
+    stats = dict(
         one(
             f"""select count(resolved) resolved,
  round(100.0*count(case when resolved<=due then 1 end)/max(count(resolved),1),1) ontime,
  count(case when status in ('Assigned','In progress') and due<? then 1 end) overdue
- from reports where category in ({placeholders}) and triaged>=? and triaged<?
- and (?='' or district=?)""",
-            now(),
-            *categories,
-            a,
-            b,
-            district,
-            district,
+ from reports where {filters}""",
+            cutoff, *args,
         )
     )
+    tasks = rows(
+        f"""select r.id,r.category,r.district,r.crew,r.status,r.due,t.accepted,
+                   r.due < ? as overdue
+            from reports r left join task_acceptance t on t.report=r.id and t.crew=r.crew
+            where {filters} and r.status in ('Assigned','In progress')
+            order by r.due,r.id""", cutoff, *args,
+    )
+    waiting = [r for r in tasks if r["status"] == "Assigned"]
+    return dict(stats, pending=len(waiting),
+                unaccepted=sum(r["accepted"] is None for r in waiting), tasks=tasks)
 
 
 @app.get("/api/month.csv")

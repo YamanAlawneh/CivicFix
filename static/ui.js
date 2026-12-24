@@ -42,6 +42,12 @@ const labels = {
     capacity: 'الطاقم ممتلئ، اختر طاقمًا آخر',
     reject: 'رفض',
     merge: 'دمج',
+    accept: 'قبول المهمة',
+    reminder: 'تذكير',
+    'manual-warning': 'تحذير يدوي',
+    'Already accepted': 'تم قبول المهمة مسبقًا',
+    'Accept task first': 'اقبل المهمة أولًا',
+    'Crew changed': 'تغيّر الطاقم، حدّث النتائج',
     start: 'بدء العمل',
     resolve: 'توثيق الإصلاح',
     confirm: 'تأكيد وإغلاق',
@@ -160,9 +166,9 @@ function card(r) {
         } else controls = act('assign', select('priority', t('الأولوية', 'Priority'), ['High', 'Medium', 'Low']) + select('crew', l(me.depts[r.category]) + ' · ' + l('Crew'), crews)) +
             (r.matches.length ? act('merge', select('master', t('البلاغ الرئيسي', 'Master report'), r.matches)) : '') + act('reject', input('reason', t('سبب الرفض', 'Reason for rejection')))
     }
-    if (me.role === 'Crew') controls = r.status === 'Assigned' ? act('start') : act('resolve', input('note', t('ملاحظة الإصلاح', 'Repair note')) + input('photo', t('صورة الإصلاح', 'Repair photo') + ' · JPG / PNG ≤ 5 MB', 'file', 'accept="image/png,image/jpeg"'))
+    if (me.role === 'Crew') controls = r.status === 'Assigned' ? (r.accepted ? act('start') : form('reports/'+r.id+'/accept','',t('قبول المهمة','Accept task'))) : act('resolve', input('note', t('ملاحظة الإصلاح', 'Repair note')) + input('photo', t('صورة الإصلاح', 'Repair photo') + ' · JPG / PNG ≤ 5 MB', 'file', 'accept="image/png,image/jpeg"'))
     if (me.role === 'Resident' && r.status === 'Resolved') controls = act('confirm') + (r.disputed ? '' : act('reopen'))
-    return `<article><span class="badge">${l(r.status)}</span><h3>#${r.id} · ${l(r.category)} · ${l(r.district)}</h3><p>${esc(r.description)}</p><small dir=ltr>${r.lat}, ${r.lon}</small>
+    return `<article><span class="badge">${me.role==='Crew' && r.status==='Assigned' ? (r.accepted?t('مقبولة · بانتظار البدء','Accepted · Awaiting start'):t('بانتظار القبول','Awaiting acceptance')) : l(r.status)}</span><h3>#${r.id} · ${l(r.category)} · ${l(r.district)}</h3><p>${esc(r.description)}</p><small dir=ltr>${r.lat}, ${r.lon}</small>
  ${r.due?`<p>${l(r.priority)} · ${t('الموعد','Due')} ${when(r.due)}</p>`:''}
  ${r.master?' → #'+r.master:''}<p>${esc(r.reason||r.note)}</p>
  ${r.original?`<a target="_blank" href="/api/original/${r.id}">${t("صورة الموقع","Site photo")}</a> `:""}${r.photo?`<a target="_blank" href="/api/photo/${r.id}">${t('صورة الإصلاح','Repair photo')}</a>`:''}
@@ -170,11 +176,27 @@ function card(r) {
 }
 
 function board() {
-    return `<article><h2>${t('أداء القسم حسب تاريخ الإسناد','Department performance by assignment date')}</h2>${form('dashboard',select('department',t('القسم','Department'),Object.values(me.depts))+districtSelect(true)+input('from',t('من','From'),'date','value='+today.slice(0,7)+'-01')+input('to',t('إلى','To'),'date','value='+today),t('عرض النتائج','Show results'))}<output></output></article>`
+    return `<article><h2>${t('أداء القسم حسب تاريخ الإسناد','Department performance by assignment date')}</h2>${form('dashboard',select('department',t('القسم','Department'),Object.values(me.depts))+districtSelect(true)+input('from',t('من','From'),'date','value='+today.slice(0,7)+'-01')+input('to',t('إلى','To'),'date','value='+today),t('عرض النتائج','Show results'))}<output aria-live="polite"></output></article><div id="activeTasks"></div>`
+}
+
+function activeTasks(tasks) {
+    const title=t('المهام النشطة','Active tasks')
+    return '<h2>'+title+'</h2>'+ (tasks.map(r=>{
+        const state=r.status==='In progress'?l(r.status):r.accepted?
+            t('مقبولة · بانتظار البدء','Accepted · Awaiting start'):t('بانتظار القبول','Awaiting acceptance')
+        const action=r.overdue?t('إرسال تحذير','Send warning'):t('إرسال تذكير','Send reminder')
+        const fields=`<input type="hidden" name="crew" value="${r.crew}">
+            <label>${t('رسالة للطاقم','Message to crew')}<textarea required maxlength="500" name="message"></textarea></label>`
+        return `<article><h3>#${r.id} · ${l(r.category)} · ${l(r.district)}</h3>
+            <strong>${r.crew?t('طاقم ','Crew ')+r.crew:t('بانتظار إعادة الإسناد','Awaiting reassignment')}</strong> · ${state}
+            ${r.overdue?'<b style="color:#a32a13"> · '+t('متأخرة','Overdue')+'</b>':''}
+            <p>${t('الموعد','Due')} · ${when(r.due)}</p>
+            ${r.crew?form('reports/'+r.id+'/message',fields,action):''}</article>`
+    }).join('') || t('لا توجد مهام نشطة','No active tasks'))
 }
 
 function historyList(list) {
-    return list.map(n => `<div class="item">#${n.report} · ${l(n.event)} ${esc(n.reason)} ${n.status?`· ${n.actor??t('النظام','System')} · ${n.due?when(n.due):""} · ${l(n.previous||'—')} → ${l(n.status)}`:''}<br><time>${when(n.created)}</time></div>`).join('') || t('لا توجد سجلات', 'No records')
+    return list.map(n => `<div class="item">#${n.report} · ${l(n.event)} ${esc(n.reason)}${n.message?` · ${l(n.sender)} → ${t('طاقم','Crew')} ${n.crew}<p style="overflow-wrap:anywhere">${esc(n.message)}</p>`:''} ${n.status?`· ${n.actor??t('النظام','System')} · ${n.due?when(n.due):""} · ${l(n.previous||'—')} → ${l(n.status)}`:''}<br><time>${when(n.created)}</time></div>`).join('') || t('لا توجد سجلات', 'No records')
 }
 
 function publicMap() {
@@ -343,7 +365,7 @@ async function render() {
     const empty = t('لا توجد بلاغات حاليًا', 'No reports yet')
     const workQueue=['Dispatcher','Crew'].includes(me.role)
     const reports = me.reports ? `<h2>${resident?t('بلاغاتي','My reports'):t('قائمة العمل','Work queue')}</h2>${workQueue?districtSelect(true)+'<div id="queue"></div>':me.reports.map(card).join('')||empty}` : ''
-    const audit = me.audit ? `<article><h2>${t('سجل التدقيق · الإجراء والمستخدم والحالة','Audit · action, actor and status')}</h2>${historyList(me.audit)}</article>` : ''
+    const audit = me.audit ? `<article><h2>${t('سجل التدقيق · الإجراء والمستخدم والحالة','Audit · action, actor and status')}</h2><div id="auditList">${historyList(me.audit)}</div></article>` : ''
     if (map) map.remove()
     $('#view').innerHTML = `<h1>${me.role?l(me.role):t('بلاغات الخدمات البلدية','Municipal service reports')}</h1><div class="grid"><section>${['Admin','Supervisor'].includes(me.role)?board():''}${audit}${!me.role||resident?publicMap():''}${reports}</section><aside>${side}</aside></div>`
     if (workQueue) {
@@ -357,7 +379,10 @@ async function render() {
         filter.onchange()
     }
     const dashboard=$('[data-url="dashboard"]')
-    if(dashboard) dashboard.onchange=()=>{ $('output').textContent='' }
+    if(dashboard) dashboard.onchange=()=>{
+        $('output').textContent=''
+        $('#activeTasks').replaceChildren()
+    }
     if ($('#map')) draw()
     if (location.hash === '#staff' && $('#staff')) {
         $('#staff').scrollIntoView()
@@ -375,11 +400,21 @@ document.addEventListener('submit', async e => {
     try {
         if (url === 'dashboard') {
             const d = await api('dashboard?' + new URLSearchParams(data))
-            $('output').textContent = `${l('Resolved')}: ${d.resolved} · ${t('ضمن المهلة','On time')}: ${d.ontime}% · ${t('متأخرة','Overdue')}: ${d.overdue}`
+            $('output').textContent = `${l('Resolved')}: ${d.resolved} · ${t('ضمن المهلة','On time')}: ${d.ontime}% · ${t('متأخرة','Overdue')}: ${d.overdue} · ${t('بانتظار البدء','Pending start')}: ${d.pending} (${t('منها بانتظار القبول','Awaiting acceptance')}: ${d.unaccepted})`
+            $('#activeTasks').innerHTML=activeTasks(d.tasks)
             return
         }
         if(url==='reports' && !insideJordan(Number(data.get('lat')),Number(data.get('lon')))) return notice(l('Choose a location inside Jordan'))
         let r = await api(url, data)
+        if (r.sent) {
+            f.reset()
+            notice(t('تم إرسال الرسالة للطاقم','Message sent to crew'))
+            if(me.role==='Admin'){
+                me=await api('me')
+                $('#auditList').innerHTML=historyList(me.audit)
+            }
+            return
+        }
         if (r.matches) {
             if (!confirm(t('بلاغات مشابهة ضمن ٥٠ مترًا. هل تريد تقديم بلاغ منفصل؟ ', 'Nearby matches. Submit separately? ') + r.matches.join(', '))) return
             data.set('continue', 'yes')

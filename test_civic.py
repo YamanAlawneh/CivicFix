@@ -78,6 +78,7 @@ def assign(i=1, p="High", crew=1):
 
 def resolve():
     who("crew1")
+    assert act("accept").status_code == 200
     assert act("start").status_code == 200
     assert act("resolve", note="fixed", photo=image()).status_code == 200
 
@@ -207,6 +208,7 @@ def test_repair_and_dispute():
     who("crew2")
     assert act("start").status_code == 403
     who("crew1")
+    assert act("accept").status_code == 200
     act("start")
     for data in [
         dict(note=" "),
@@ -254,15 +256,18 @@ def test_stats_export_recovery(tmp_path):
     assert act("confirm").status_code == 200
     clock[0] += a.DAY + 1
     who("crew1")
+    assert act("accept", 2).status_code == 200
     act("start", 2)
     act("resolve", 2, note="late", photo=image())
     url = "dashboard?department=Roads&from=2027-01-01&to=2027-01-31"
     assert get(url).status_code == 403
     who("supervisor")
-    assert get(url).json == dict(resolved=2, ontime=50, overdue=1)
+    stats = get(url).json
+    assert (stats["resolved"], stats["ontime"], stats["overdue"]) == (2, 50, 1)
+    assert stats["pending"] == stats["unaccepted"] == 1
     assert "audit" not in me()
     who("admin")
-    assert len(me()["audit"]) == 13
+    assert len(me()["audit"]) == 15
     data = get("month.csv?month=2027-01").text
     assert len(data.splitlines()) == 2 and "private" not in data
     m.daily()
@@ -373,6 +378,9 @@ def test_reopen_with_full_crew_keeps_deadline():
     assert act("reassign", crew=2).status_code == 200
     who("crew2")
     assert me()["reports"][0]["due"] == due
+    assert act("start").status_code == 409
+    assert act("accept").status_code == 200
+    assert act("start").status_code == 200
     assert act("resolve", note="fixed", photo=image()).status_code == 200
 
 
@@ -464,6 +472,7 @@ def test_photos_private_and_validated():
     assign()
     who("crew1")
     assert get("original/1").status_code == 200
+    assert act("accept").status_code == 200
     act("start")
     assert (
         act(
@@ -593,3 +602,57 @@ def test_staff_department_filter(group, subject, count):
     assert c.post("/demo/select", data=dict(csrf="test", sub=other)).status_code == 400
     who(subject)
     assert set(me()["staffName"]) == {"ar", "en"}
+
+
+def test_accept_and_pending():
+    create()
+    assign()
+    url = "dashboard?department=Roads&from=2027-01-01&to=2027-01-31"
+    who("crew2")
+    assert act("accept").status_code == 403
+    who("crew1")
+    due = me()["reports"][0]["due"]
+    assert act("start").status_code == 409
+    assert act("accept").status_code == 200
+    assert act("accept").status_code == 409
+    assert me()["reports"][0]["accepted"]
+    who("admin")
+    d = get(url).json
+    assert (d["pending"], d["unaccepted"]) == (1, 0)
+    assert get(url+"&district=South").json["pending"] == 0
+    assert d["tasks"][0]["due"] == due
+    who("crew1")
+    assert act("start").status_code == 200
+    who("supervisor")
+    assert get(url).json["pending"] == 0
+
+
+@pytest.mark.parametrize("sender", ["admin", "supervisor"])
+def test_manual_message(sender):
+    create()
+    assign()
+    for other in ("crew1", "dispatcher", "1"):
+        who(other)
+        assert act("message", crew=1, message="no").status_code == 403
+    who(sender)
+    assert act("message", crew=2, message="wrong").status_code == 409
+    assert act("message", crew=1, message="  ").status_code == 400
+    assert act("message", crew=1, message="x"*501).status_code == 400
+    assert act("message", crew=1, message="Please accept").json["sent"]
+    who("crew1")
+    n = me()["notices"][0]
+    assert (n["message"],n["sender"],n["event"]) == ("Please accept",sender.title(),"reminder")
+    who("crew2")
+    assert not me()["notices"]
+    who("1")
+    assert not any(n["message"] for n in me()["notices"])
+    clock[0] += a.DAY+1
+    who(sender)
+    assert act("message", crew=1, message="Late").status_code == 200
+    who("admin")
+    entry = me()["audit"][0]
+    assert entry["event"] == "manual-warning" and entry["message"] == "Late"
+    assert entry["actor"] and entry["crew"] == 1 and entry["created"] == clock[0]
+    resolve()
+    who(sender)
+    assert act("message", crew=1, message="closed").status_code == 400
