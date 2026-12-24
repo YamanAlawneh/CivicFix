@@ -17,6 +17,7 @@ MAX_JOBS = 8
 REOPEN_LIMIT = 2
 CONFIRM_DAYS = 7
 WARN_FRACTION = 0.8
+DISPATCH_SECONDS = 30 * 60
 
 # Visible names are independent of the stable OIDC subject and crew ID.
 STAFF_GROUPS = {

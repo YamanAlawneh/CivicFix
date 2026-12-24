@@ -64,7 +64,9 @@ const labels = {
     'Crew full': 'الطاقم عند حد السعة',
     'Already registered': 'البريد مسجّل',
     'Invalid input': 'تحقق من الحقول وحالة البلاغ',
-    'Invalid photo': 'تحقق من حجم الصورة وصيغتها',
+    'Invalid photo': 'تعذّر فتح الصورة. جرّب تصديرها بصيغة JPG أو PNG.',
+    'Photo too large': 'حجم الصورة يتجاوز 25 ميغابايت. اختر صورة أصغر.',
+    'Photo dimensions too large': 'أبعاد الصورة كبيرة جدًا. اختر دقة أقل.',
     'Email delivery unavailable': 'تعذّر إرسال رابط التفعيل، راجع إعدادات البريد',
     'Choose a location inside Jordan': 'اختَر موقعًا داخل حدود الأردن',
     'Invalid link': 'رابط غير صالح أو منتهي',
@@ -85,6 +87,28 @@ let me, points, map, pin
 function notice(s) {
     $('#msg').textContent = s
 }
+async function preparePhoto(data,key){
+    const file=data.get(key)
+    if(!file || !file.name) return
+    if(file.size>25*1024*1024) throw Error(l('Photo too large'))
+    if(!file.size) throw Error(l('Invalid photo'))
+    if(file.size<3*1024*1024 || !window.createImageBitmap || !/^image\/(jpeg|png|webp|heic|heif|avif)$/i.test(file.type)) return
+    let bitmap
+    try {
+        bitmap=await createImageBitmap(file,{imageOrientation:'from-image'})
+        const scale=Math.min(1,1800/Math.max(bitmap.width,bitmap.height))
+        const canvas=document.createElement('canvas')
+        canvas.width=Math.max(1,Math.round(bitmap.width*scale))
+        canvas.height=Math.max(1,Math.round(bitmap.height*scale))
+        const ctx=canvas.getContext('2d')
+        ctx.fillStyle='#fff'
+        ctx.fillRect(0,0,canvas.width,canvas.height)
+        ctx.drawImage(bitmap,0,0,canvas.width,canvas.height)
+        const blob=await new Promise(done=>canvas.toBlob(done,'image/jpeg',.88))
+        if(blob?.size && blob.size<file.size)data.set(key,blob,'camera.jpg')
+    } catch { /* Let the server decode formats unavailable in this browser. */ }
+    finally { bitmap?.close() }
+}
 async function api(path, data) {
     const r = await fetch('/api/' + path, data ? {
         method: 'POST',
@@ -93,6 +117,7 @@ async function api(path, data) {
             'X-CSRF-Token': $('meta[name=csrf]').content
         }
     } : {})
+    if(r.status===413) throw Error(l('Photo too large'))
     const result = await r.json()
     if (!r.ok && !result.matches) throw Error(l(result.error))
     return result
@@ -155,7 +180,7 @@ function districtSelect(filter = false) {
 
 function compose() {
     const coords = input('lat', t('خط العرض', 'Latitude'), 'number', 'step=any min=-90 max=90') + input('lon', t('خط الطول', 'Longitude'), 'number', 'step=any min=-180 max=180')
-    return `<article><h2>${t('بلاغ جديد','New report')}</h2>${form('reports',select('category',t('الفئة','Category'),Object.keys(me.depts))+districtSelect()+`<small>${t('اضغط «تحديد موقعي» أو أدخل الإحداثيات. يلزم إذن الموقع عند الإرسال، والحد ١٠٠ متر من موقعك.','Use Locate me or enter coordinates. Location permission is required on submission. Stay within 100 m.')}</small><div class="row">${coords}</div><label>${t('الوصف','Description')}<textarea required maxlength=1000 name=description></textarea></label><label>${t("صورة الموقع (اختياري)","Site photo (optional)")}<input name=original type=file accept="image/png,image/jpeg"></label>`,l('create'))}</article>`
+    return `<article><h2>${t('بلاغ جديد','New report')}</h2>${form('reports',select('category',t('الفئة','Category'),Object.keys(me.depts))+districtSelect()+`<small>${t('اضغط «تحديد موقعي» أو أدخل الإحداثيات. يلزم إذن الموقع عند الإرسال، والحد ١٠٠ متر من موقعك.','Use Locate me or enter coordinates. Location permission is required on submission. Stay within 100 m.')}</small><div class="row">${coords}</div><label>${t('الوصف','Description')}<textarea required maxlength=1000 name=description></textarea></label><label>${t("صورة الموقع (اختياري) · 25 MB","Site photo (optional) · 25 MB")}<input name=original type=file accept="image/*,.heic,.heif,.avif,.tif,.tiff"></label>`,l('create'))}</article>`
 }
 
 function card(r) {
@@ -168,7 +193,7 @@ function card(r) {
         } else controls = act('assign', select('priority', t('الأولوية', 'Priority'), ['High', 'Medium', 'Low']) + select('crew', l(me.depts[r.category]) + ' · ' + l('Crew'), crews)) +
             (r.matches.length ? act('merge', select('master', t('البلاغ الرئيسي', 'Master report'), r.matches)) : '') + act('reject', input('reason', t('سبب الرفض', 'Reason for rejection')))
     }
-    if (me.role === 'Crew') controls = r.status === 'Assigned' ? (r.accepted ? act('start') : form('reports/'+r.id+'/accept','',t('قبول المهمة','Accept task'))) : act('resolve', input('note', t('ملاحظة الإصلاح', 'Repair note')) + input('photo', t('صورة الإصلاح', 'Repair photo') + ' · JPG / PNG ≤ 5 MB', 'file', 'accept="image/png,image/jpeg"'))
+    if (me.role === 'Crew') controls = r.status === 'Assigned' ? (r.accepted ? act('start') : form('reports/'+r.id+'/accept','',t('قبول المهمة','Accept task'))) : act('resolve', input('note', t('ملاحظة الإصلاح', 'Repair note')) + input('photo', t('صورة الإصلاح', 'Repair photo') + ' · ≤ 25 MB', 'file', 'accept="image/*,.heic,.heif,.avif,.tif,.tiff"'))
     if (me.role === 'Resident' && r.status === 'Resolved') controls = act('confirm') + (r.disputed ? '' : act('reopen'))
     return `<article><span class="badge">${me.role==='Crew' && r.status==='Assigned' ? (r.accepted?t('مقبولة · بانتظار البدء','Accepted · Awaiting start'):t('بانتظار القبول','Awaiting acceptance')) : l(r.status)}</span><h3>#${r.id} · ${l(r.category)} · ${l(r.district)}</h3><p>${esc(r.description)}</p><small dir=ltr>${r.lat}, ${r.lon}</small>
  ${r.due?`<p>${l(r.priority)} · ${t('الموعد','Due')} ${when(r.due)}</p>`:''}
@@ -178,7 +203,7 @@ function card(r) {
 }
 
 function board() {
-    return `<article><h2>${t('أداء القسم حسب تاريخ الإسناد','Department performance by assignment date')}</h2>${form('dashboard',select('department',t('القسم','Department'),Object.values(me.depts))+districtSelect(true)+input('from',t('من','From'),'date','value='+today.slice(0,7)+'-01')+input('to',t('إلى','To'),'date','value='+today),t('عرض النتائج','Show results'))}<output aria-live="polite"></output></article><div id="activeTasks"></div>`
+    return `<article><a href="/sla-demo?lang=${ar?'ar':'en'}" style="display:inline-block;background:#e0f4ee;color:#005e52;padding:8px 15px;border-radius:9px;font-weight:600">${t('تجربة التحذير والتصعيد · SLA','SLA demo · Warning and escalation')}</a><h2>${t('أداء القسم حسب تاريخ الإسناد','Department performance by assignment date')}</h2>${form('dashboard',select('department',t('القسم','Department'),Object.values(me.depts))+districtSelect(true)+input('from',t('من','From'),'date','value='+today.slice(0,7)+'-01')+input('to',t('إلى','To'),'date','value='+today),t('عرض النتائج','Show results'))}<output aria-live="polite"></output></article><div id="activeTasks"></div>`
 }
 
 function activeTasks(tasks) {
@@ -197,8 +222,47 @@ function activeTasks(tasks) {
     }).join('') || t('لا توجد مهام نشطة','No active tasks'))
 }
 
+function eventLabel(event){
+    if(event==='dispatch-warning')return t('تحذير للمنسّق · انقضى 80٪ من مهلة التوزيع','Dispatcher warning · 80% of assignment time elapsed')
+    if(event==='dispatch-overdue')return t('تأخر المنسّق في توزيع البلاغ','Dispatcher missed the assignment deadline')
+    return l(event)
+}
+
+let dispatchTimer
+function monitorDispatch(){
+    clearTimeout(dispatchTimer)
+    const panel=$('#dispatchMonitor')
+    if(!panel)return
+    async function refresh(){
+        if(!panel.isConnected)return
+        try {
+            const {items,limit}=await api('dispatch')
+            if(!panel.isConnected)return
+            const late=items.filter(r=>r.state==='overdue').length
+            const warning=items.filter(r=>r.state==='warning').length
+            const status={
+                pending:t('بانتظار التوزيع','Awaiting dispatch'),
+                warning:t('تحذير · قاربت المهلة على الانتهاء','Warning · deadline approaching'),
+                overdue:t('تأخّر المنسّق','Dispatcher overdue')
+            }
+            panel.innerHTML=`<h2>${t('متابعة توزيع البلاغات','Dispatcher monitoring')}</h2>
+            <p>${t('المهلة من تقديم البلاغ','Time from submission')} · ${limit/60} ${t('دقيقة','min')}</p>
+            <strong>${t('بانتظار التوزيع','Waiting')} · ${items.length} | ${t('تحذير','Warning')} · ${warning} | ${t('متأخر','Overdue')} · ${late}</strong>
+            ${items.map(r=>`<div class="item">#${r.id} · ${l(r.category)} · ${l(r.district)}
+            <br><strong style="color:${r.state==='overdue'?'#a32a13':r.state==='warning'?'#915000':'#006353'}">${status[r.state]}</strong>
+            · ${t('الانتظار','Wait')} <bdi>${Math.floor(r.elapsed/60)}:${String(r.elapsed%60).padStart(2,'0')}</bdi> ${t('د:ث','min:sec')}
+            <br>${t('آخر موعد','Due')} · ${when(r.deadline)}</div>`).join('')}`
+        }catch{
+            panel.textContent=t('تعذّر تحديث متابعة التوزيع. أعد تحميل الصفحة.','Unable to update dispatch monitoring. Reload the page.')
+            return
+        }
+        if(panel.isConnected)dispatchTimer=setTimeout(refresh,30000)
+    }
+    refresh()
+}
+
 function historyList(list) {
-    return list.map(n => `<div class="item">#${n.report} · ${l(n.event)} ${esc(n.reason)}${n.message?` · ${l(n.sender)} → ${t('طاقم','Crew')} ${n.crew}<p style="overflow-wrap:anywhere">${esc(n.message)}</p>`:''} ${n.status?`· ${n.actor??t('النظام','System')} · ${n.due?when(n.due):""} · ${l(n.previous||'—')} → ${l(n.status)}`:''}<br><time>${when(n.created)}</time></div>`).join('') || t('لا توجد سجلات', 'No records')
+    return list.map(n => `<div class="item">#${n.report} · ${eventLabel(n.event)} ${esc(n.reason)}${n.message?` · ${l(n.sender)} → ${t('طاقم','Crew')} ${n.crew}<p style="overflow-wrap:anywhere">${esc(n.message)}</p>`:''} ${n.status?`· ${n.actor??t('النظام','System')} · ${n.due?when(n.due):""} · ${l(n.previous||'—')} → ${l(n.status)}`:''}<br><time>${when(n.created)}</time></div>`).join('') || t('لا توجد سجلات', 'No records')
 }
 
 function publicMap() {
@@ -212,20 +276,39 @@ function publicMap() {
 }
 
 let jordan, checkReportLocation
-function deviceFix() {
-    if(!navigator.geolocation) throw Error(t('الموقع غير متاح. افتح الموقع باتصال آمن.','Location unavailable. Use HTTPS.'))
+function deviceFix(signal,progress) {
+    const geo=navigator.geolocation
+    if(!geo) throw Error(t('الموقع غير متاح. افتح الموقع باتصال آمن.','Location unavailable. Use HTTPS.'))
     return new Promise((resolve,reject)=>{
-        navigator.geolocation.getCurrentPosition(pos=>{
-            const {latitude,longitude,accuracy}=pos.coords
-            if(!(accuracy>0 && accuracy<=me.reportRadius) || Date.now()-pos.timestamp>60000){
-                reject(Error(l('Fresh precise location required')))
-                return
-            }
-            resolve({latitude,longitude,accuracy,stamp:pos.timestamp/1000})
-        },err=>reject(Error(err.code===1?
-            t('اسمح بالوصول للموقع من إعدادات المتصفح لتقديم البلاغ.','Allow location access in browser settings to submit a report.'):
-            t('تعذّر تحديد موقعك. فعّل الموقع وحاول مجددًا.','Could not locate you. Enable location and retry.'))),
-        {enableHighAccuracy:true,maximumAge:0,timeout:15000})
+        let id,done=false
+        const stop=()=>{
+            done=true
+            clearTimeout(timer)
+            if(id!==undefined) geo.clearWatch(id)
+            signal.removeEventListener('abort',cancel)
+        }
+        const cancel=()=>{stop(); resolve(null)}
+        const fail=message=>{stop(); reject(Error(message))}
+        const timer=setTimeout(()=>fail(t('لم نحصل على موقع بدقة 100 متر أو أفضل. فعّل الموقع الدقيق أو جرّب من هاتفك.','No fix within 100 m accuracy. Enable precise location or try your phone.')),25000)
+        signal.addEventListener('abort',cancel)
+        try {
+            id=geo.watchPosition(pos=>{
+                if(done)return
+                const {latitude,longitude,accuracy}=pos.coords
+                const age=Date.now()-pos.timestamp
+                if(!(accuracy>0 && accuracy<=me.reportRadius && age>=-10000 && age<=60000 && Number.isFinite(latitude) && Number.isFinite(longitude))){
+                    progress(t('بانتظار دقة 100 متر أو أفضل…','Waiting for accuracy of 100 m or better…'))
+                    return
+                }
+                stop()
+                resolve({latitude,longitude,accuracy,stamp:pos.timestamp/1000})
+            },err=>{
+                if(done)return
+                if(err.code===1)fail(t('اسمح بالوصول للموقع من إعدادات المتصفح.','Allow location access in browser settings.'))
+                else progress(t('تعذّر تحديد موقعك. جارٍ إعادة المحاولة…','Location unavailable. Retrying…'))
+            },{enableHighAccuracy:true,maximumAge:0,timeout:25000})
+            if(done)geo.clearWatch(id)
+        } catch(err){fail(err.message)}
     })
 }
 function insideJordan(lat, lon) {
@@ -309,7 +392,7 @@ function draw() {
         if(!map || !map.hasLayer(streets)) return
         map.removeLayer(streets)
         if(!$('#locateMe')) map.fitBounds(bounds,{padding:[15,18],animate:false})
-        $('#mapHint').textContent=t('تعذّر تحميل الشوارع. خريطة الأردن المحلية متاحة.','Street tiles unavailable. Showing the local Jordan map.')
+        if(!$('#locateMe')) $('#mapHint').textContent=t('تعذّر تحميل الشوارع. خريطة الأردن المحلية متاحة.','Street tiles unavailable. Showing the local Jordan map.')
     })
     streets.addTo(map)
     for (const p of points) L.circleMarker([p.lat,p.lon],{color:'#005847',fillOpacity:.85,radius:8})
@@ -318,22 +401,32 @@ function draw() {
         const area=$('[name=district]'), lat=$('[name=lat]'), lon=$('[name=lon]')
         const hint=$('#mapHint'), initial=hint.textContent
         const locateButton=$('#locateMe')
-        let device, zone, dot, revision=0
+        let device, zone, dot, tracking, revision=0
         const distance=(y,x)=>device ? map.distance(device,[y,x]) : 0
         const tooFar=(y,x)=>distance(y,x)>me.reportRadius+1e-7
         const rangeError=()=>l('Report must be within 100 m of your location')
         async function refreshFix(){
             const current=++revision
             locateButton.disabled=true
+            dot?.remove()
+            tracking?.abort()
+            zone?.remove()
+            device=null
             hint.textContent=t('جارٍ تحديد موقعك…','Locating…')
             try {
-                const fix=await deviceFix()
-                if(current!==revision || !locateButton.isConnected) return
-                device=[fix.latitude,fix.longitude]
-                zone?.remove()
-                dot?.remove()
-                zone=L.circle(device,{radius:me.reportRadius,color:'#1262c9',fillOpacity:.12,weight:2,interactive:false}).addTo(map)
-                dot=L.circleMarker(device,{radius:6,weight:2,color:'white',fillColor:'#1262c9',fillOpacity:1,interactive:false}).addTo(map)
+                tracking=new AbortController()
+                const fix=await deviceFix(tracking.signal,msg=>hint.textContent=msg)
+                if(!fix || current!==revision || !locateButton.isConnected) return
+                const point=[fix.latitude,fix.longitude]
+                if(!insideJordan(...point)) throw Error(t('قراءة الجهاز خارج الأردن. تأكد من إعدادات الموقع.','Device location is outside Jordan. Check location settings.'))
+                const color='#1262c9'
+                const label=t('أنت هنا','You are here')
+                const accuracy=' ±'+Math.ceil(fix.accuracy)+t(' م',' m')
+                const marker=L.circleMarker(point,{radius:8,weight:3,color:'white',fillColor:color,fillOpacity:1,interactive:false}).addTo(map)
+                marker.bindTooltip(label+accuracy,{permanent:true,direction:'top',offset:[0,-12]})
+                device=point
+                zone=L.circle(device,{radius:me.reportRadius,color,fillOpacity:.12,weight:2,interactive:false}).addTo(map)
+                dot=marker.bringToFront()
                 return fix
             } catch(err) {
                 if(current!==revision) return
@@ -344,14 +437,11 @@ function draw() {
             }
         }
         locateButton.onclick=async()=>{
-            notice('')
+            reset()
             try {
                 const fix=await refreshFix()
                 if(!fix) return
-                if(!insideJordan(...device)){
-                    hint.textContent=l('Choose a location inside Jordan')
-                    return
-                }
+                map.invalidateSize()
                 map.fitBounds(zone.getBounds(),{padding:[25,25],animate:false})
                 lat.value=device[0].toFixed(6)
                 lon.value=device[1].toFixed(6)
@@ -381,6 +471,7 @@ function draw() {
         function reset(){
             ++revision
             locateButton.disabled=false
+            tracking?.abort()
             zone?.remove()
             dot?.remove()
             device=null
@@ -462,7 +553,8 @@ async function render() {
     const reports = me.reports ? `<h2>${resident?t('بلاغاتي','My reports'):t('قائمة العمل','Work queue')}</h2>${workQueue?districtSelect(true)+'<div id="queue"></div>':me.reports.map(card).join('')||empty}` : ''
     const audit = me.audit ? `<article><h2>${t('سجل التدقيق · الإجراء والمستخدم والحالة','Audit · action, actor and status')}</h2><div id="auditList">${historyList(me.audit)}</div></article>` : ''
     if (map) map.remove()
-    $('#view').innerHTML = `<h1>${me.role?l(me.role):t('بلاغات الخدمات البلدية','Municipal service reports')}</h1><div class="grid"><section>${['Admin','Supervisor'].includes(me.role)?board():''}${audit}${!me.role||resident?publicMap():''}${reports}</section><aside>${side}</aside></div>`
+    $('#view').innerHTML = `<h1>${me.role?l(me.role):t('بلاغات الخدمات البلدية','Municipal service reports')}</h1><div class="grid"><section>${['Admin','Supervisor'].includes(me.role)?board():''}${audit}${!me.role||resident?publicMap():''}${reports}</section><aside>${['Admin','Supervisor','Dispatcher'].includes(me.role)?'<article id="dispatchMonitor" aria-live="polite"></article>':''}${side}</aside></div>`
+    monitorDispatch()
     if (workQueue) {
         const filter=$('#view section [name=district]')
         const queue=$('#queue')
@@ -500,6 +592,8 @@ document.addEventListener('submit', async e => {
             return
         }
         if(url==='reports' && !insideJordan(Number(data.get('lat')),Number(data.get('lon')))) return notice(l('Choose a location inside Jordan'))
+        if(url==='reports') await preparePhoto(data,'original')
+        if(url.endsWith('/resolve')) await preparePhoto(data,'photo')
         if(url==='reports' && !(await checkReportLocation(data))) return
         let r = await api(url, data)
         if (r.sent) {

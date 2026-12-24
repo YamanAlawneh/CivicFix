@@ -23,3 +23,5 @@ CREATE TABLE IF NOT EXISTS crew_messages(
  audit_id INTEGER PRIMARY KEY REFERENCES audit ON DELETE CASCADE,
  notice_id INTEGER UNIQUE NOT NULL REFERENCES notices ON DELETE CASCADE,
  crew INTEGER NOT NULL REFERENCES crews, sender TEXT NOT NULL, message TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS dispatch_events ON audit(report,event)
+ WHERE event IN ('dispatch-warning','dispatch-overdue');

@@ -1,0 +1,57 @@
+<!doctype html>
+{% set lang='ar' if ar else 'en' %}
+{% macro t(a,b) %}{{a if ar else b}}{% endmacro %}
+<html lang="{{lang}}" dir="{{'rtl' if ar else 'ltr'}}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CivicFix · SLA demo</title><link rel="stylesheet" href="/static/style.css">
+<style>
+main{max-width:940px}nav a{color:white}article{margin:12px 0}
+.steps,.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.steps a,.metrics div{padding:12px;border:1px solid #c4d9d6;border-radius:12px;background:white;color:#103640;text-decoration:none}
+.steps a[aria-current=step]{color:white;background:#00695c}
+.steps a:hover{outline:2px solid #008277}
+.steps b,.metrics b{display:block;font-size:21px;font-variant-numeric:tabular-nums}
+.metrics b{font-size:30px}.metrics .hit{background:#fff1cf;color:#754400}
+.metrics .red{background:#ffebe6;color:#9d2813}
+progress{width:100%;height:18px;accent-color:#007565}h2,p{margin:6px 0}
+.next{display:inline-block;background:#00695c;color:white;border-radius:8px;padding:10px 20px;text-decoration:none}
+@media(max-width:600px){.steps{grid-template-columns:1fr 1fr}.metrics{grid-template-columns:1fr}.metrics b{display:inline;margin-inline-end:10px}}
+#scenario{display:grid;grid-template-columns:2fr 1fr auto;gap:12px;align-items:end;margin:0}
+#scenario select,#scenario button{height:46px;width:100%;margin:0}
+#scenario label{min-width:0;display:grid;gap:4px}
+.current{margin:14px 0 0;padding:8px 12px;background:#e4f4ed;border-radius:8px;color:#124c44}
+@media(max-width:640px){ #scenario{grid-template-columns:1fr}#scenario label{margin:0}}
+</style></head><body><header><nav><strong dir="ltr">CivicFix · SLA</strong><a href="/">{{t('العودة للوحة','Back to dashboard')}}</a></nav></header>
+<main><h1>{{t('تجربة التحذير والتصعيد','Warning and escalation demo')}}</h1>
+<p>{{t('محاكاة معزولة بأولوية عالية ومهلة ٢٤ ساعة من الإسناد. لا تصل رسائل إلى الحسابات الفعلية.','Isolated high-priority simulation with a 24-hour deadline. No live accounts receive messages.')}}</p>
+<article>
+<form id="scenario" method="get">
+<input type="hidden" name="lang" value="{{lang}}">
+<label>{{t('القسم','Department')}}<select name="dept" id="dept">
+{% for code,name in departments.items() %}<option value="{{code}}" data-crews="{{groups[code]|join(',')}}" {% if code==chosen %}selected{% endif %}>{{name}}</option>{% endfor %}
+</select></label>
+<label>{{t('الطاقم','Crew')}}<select name="crew" id="team" data-prefix="{{t('طاقم','Crew')}}">
+{% for n in groups[chosen] %}<option value="{{n}}" {% if n==crew_id %}selected{% endif %}>{{t('طاقم','Crew')}} {{n}}</option>{% endfor %}
+</select></label>
+<button type="submit">{{t('بدء التجربة','Start demo')}}</button>
+</form>
+<p class="current">{{t('التجربة الحالية','Current demo')}} · <strong>{{assigned_crew}}</strong> · {{issue}}</p>
+</article>
+<script defer src="/static/sla_picker.js"></script>
+{% set labels=[t('الإسناد','Assigned'),t('قبل التحذير بثانية','Before warning'),t('تحذير الطاقم · 80%','Crew warning · 80%'),t('الموعد بالضبط','Exactly due'),t('التأخير والتصعيد','Late and escalated'),t('إعادة الفحص','Check again')] %}
+<article><h2>{{t('الوقت المنقضي','Elapsed time')}} · <bdi>{{clocks[stage]}}</bdi></h2>
+<progress max="100" value="{{progress}}" aria-label="SLA"></progress>
+<div class="steps">{% for label in labels %}<a href="?lang={{lang}}&amp;dept={{chosen}}&amp;crew={{crew_id}}&amp;step={{loop.index0}}" {% if stage==loop.index0 %}aria-current="step"{% endif %}><b dir="ltr">{{clocks[loop.index0]}}</b>{{label}}</a>{% endfor %}</div></article>
+<div class="metrics">
+<div class="{{'hit' if counts[0] else ''}}"><b id="crew">{{counts[0]}}</b>{{t('تحذيرات الطاقم','Crew warnings')}}</div>
+<div class="{{'red' if overdue else ''}}"><b id="late">{{overdue}}</b>{{t('مهام متأخرة','Overdue jobs')}}
+{% if overdue %}<strong id="late-crew" style="display:block;margin-top:6px;border-top:1px solid #e6b6ac;padding-top:6px">{{assigned_crew}}</strong>{% endif %}</div>
+<div class="{{'red' if counts[1] else ''}}"><b id="super">{{counts[1]}}</b>{{t('تصعيدات للمشرف','Supervisor escalations')}}</div></div>
+<article><h2>{{t('سجل البلاغ التجريبي','Demo audit log')}}</h2>
+{% for event,prev,status in history %}<p><bdi>{{warning if event=='warning' else late}}</bdi> · {{t('تلقّى الطاقم تحذيرًا','Crew received a warning') if event=='warning' else t('وصل التصعيد للمشرف','Supervisor received the escalation')}} · <strong>{{assigned_crew}}</strong> · <bdi>{{event}} / {{status}}</bdi></p>
+{% else %}<p>{{t('لم يصل البلاغ إلى حد التحذير بعد.','Warning threshold not reached yet.')}}</p>{% endfor %}
+{% if stage==3 %}<p>{{t('عند الموعد بالضبط لا يوجد تجاوز بعد.','Exactly at the deadline, the job is still on time.')}}</p>{% endif %}
+{% if stage==5 %}<p>{{t('مرّت دقيقة إضافية. لم يتكرر التحذير أو التصعيد.','One more minute passed. Neither notification was repeated.')}}</p>{% endif %}
+</article><a class="next" href="?lang={{lang}}&amp;dept={{chosen}}&amp;crew={{crew_id}}&amp;step={{(stage+1)%6}}">{{t('الخطوة التالية','Next step') if stage<5 else t('إعادة التجربة','Restart demo')}}</a>
+<a href="?lang={{'en' if ar else 'ar'}}&amp;dept={{chosen}}&amp;crew={{crew_id}}&amp;step={{stage}}" style="margin-inline-start:22px">{{t('English','العربية')}}</a>
+<p><small>{{t('كل خطوة تشغّل دالة check_sla الفعلية بوقت محاكى داخل قاعدة مؤقتة. الحالة تبقى مسندة حتى يبدأ الطاقم.','Each step runs the actual check_sla function in a temporary database with simulated time. The job stays Assigned until started.')}}</small></p></main></body></html>

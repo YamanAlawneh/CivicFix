@@ -714,3 +714,83 @@ def test_crew_picker_counts(lang, label):
     assert choices["crew2"].endswith(label + ": 0")
     assert act("resolve", note="done", photo=image()).status_code == 200
     assert picker()["crew1"].endswith(label + ": 1")
+
+def test_dispatch_deadlines():
+    assert create().status_code == 201
+    start = clock[0]
+    assert get("dispatch").status_code == 403
+    who("crew1")
+    assert get("dispatch").status_code == 403
+    for elapsed, state in [(1439, "pending"), (1440, "warning"),
+                           (1800, "warning"), (1801, "overdue"), (1900, "overdue")]:
+        clock[0] = start + elapsed
+        a.tick()
+        a.tick()
+        for sub in ("dispatcher", "admin", "supervisor"):
+            who(sub)
+            item = get("dispatch").json["items"][0]
+            assert item["state"] == state and item["elapsed"] == elapsed
+            assert item["deadline"] == start + 1800 and "owner" not in item
+            expected = (["dispatch-warning"] if elapsed >= 1440 else []) if sub == "dispatcher" else (
+                ["dispatch-overdue"] if elapsed > 1800 else [])
+            assert [n["event"] for n in me()["notices"]] == expected
+    assert assign().status_code == 200
+    assert get("dispatch").json["items"] == []
+    who("admin")
+    events = [x for x in me()["audit"] if x["event"].startswith("dispatch-")]
+    assert len(events) == 2 and all(e["actor"] is None and e["due"] == start+1800 for e in events)
+    who("crew1")
+    assert me()["reports"][0]["due"] == clock[0] + 86400
+    who("1")
+    assert not any(n["event"].startswith("dispatch-") for n in me()["notices"])
+
+
+def test_dispatch_between_checks():
+    create()
+    clock[0] += 1801
+    assign()
+    who("supervisor")
+    assert [x["event"] for x in me()["notices"]] == ["dispatch-overdue"]
+
+
+def test_dispatch_stops_on_merge_reject():
+    create()
+    create("2", **{"continue": "yes"})
+    who("dispatcher")
+    assert act("merge", 2, master=1).status_code == 200
+    assert act("reject", 1, reason="invalid").status_code == 200
+    clock[0] += 2000
+    a.tick()
+    assert not get("dispatch").json["items"]
+    assert not me()["notices"]
+
+
+@pytest.mark.parametrize("sub", ["admin", "supervisor"])
+def test_crew_demo(sub):
+    from config import DEPTS, staff_name
+    who("dispatcher")
+    assert c.get("/sla-demo").status_code == 403
+    who(sub)
+    before = me()
+    for i, dept in enumerate(DEPTS.values()):
+        crew = 5*i+3
+        url = f"/sla-demo?dept={dept}&crew={crew}"
+        for stage, counts in enumerate(["000", "000", "100", "100", "111", "111"]):
+            lang = "ar" if stage % 2 else "en"
+            response = c.get(f"{url}&lang={lang}&step={stage}")
+            assert response.status_code == 200
+            assert staff_name(dept, crew)[lang] in response.text
+            assert "".join(re.findall(r'<b id="(?:crew|late|super)">(\d+)', response.text)) == counts
+    assert c.get("/sla-demo?dept=Lighting&crew=1").status_code == 400
+    assert me() == before
+
+
+@pytest.mark.parametrize("fmt", ["HEIF", "AVIF", "WEBP", "TIFF", "GIF", "BMP", "JPEG"])
+def test_camera_upload(fmt):
+    buf = io.BytesIO()
+    size = (5200, 3300) if fmt == "JPEG" else (2100, 1050) if fmt == "BMP" else (80, 60)
+    Image.new("RGB", size, "green").save(buf, fmt)
+    buf.seek(0)
+    assert create(original=(buf, "camera." + fmt.lower())).status_code == 201
+    with Image.open(io.BytesIO(get("original/1").data)) as saved:
+        assert saved.format == "JPEG" and max(saved.size) <= 1800

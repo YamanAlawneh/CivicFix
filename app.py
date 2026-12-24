@@ -15,6 +15,8 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.exceptions import HTTPException
 from itsdangerous import URLSafeTimedSerializer, BadSignature
 from PIL import Image, ImageOps
+from pillow_heif import register_heif_opener
+register_heif_opener(thumbnails=False, depth_images=False)
 from contextlib import closing
 
 ROOT = Path(__file__).parent.resolve()
@@ -28,7 +30,7 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),
-    MAX_CONTENT_LENGTH=6 * 1024**2,
+    MAX_CONTENT_LENGTH=26 * 1024**2,
 )
 tokens = URLSafeTimedSerializer(app.secret_key, salt="verify")
 from config import (
@@ -45,6 +47,7 @@ from config import (
     REOPEN_LIMIT,
     CONFIRM_DAYS,
     WARN_FRACTION,
+    DISPATCH_SECONDS,
 )
 
 DAY = 86400
@@ -175,7 +178,7 @@ def cleanup(error):
 
 @app.errorhandler(HTTPException)
 def problem(e):
-    return jsonify(error=e.description if e.code != 413 else "Invalid photo"), e.code
+    return jsonify(error=e.description if e.code != 413 else "Photo too large"), e.code
 
 
 @app.get("/")
@@ -327,19 +330,19 @@ def near(cat, lat, lon):
     return result
 
 
-def event(r, action, status, targets=None):
+def event(r, action, status, targets=None, *, deadline=None):
     rid = r["id"]
     sql("update reports set status=? where id=?", status, rid)
     audit_id = sql(
         "insert into audit(actor,report,event,due,previous,status,created) values(?,?,?,?,?,?,?)",
         (
             None
-            if action in ("warning", "breach", "auto-close", "capacity")
+            if action in ("dispatch-warning", "dispatch-overdue", "warning", "breach", "auto-close", "capacity")
             else g.get("user") and g.user["id"]
         ),
         rid,
         action,
-        report(rid)["due"],
+        deadline if deadline is not None else report(rid)["due"],
         r["status"] if action != "create" else None,
         status,
         now(),
@@ -432,19 +435,28 @@ def report(rid):
 def photo(key="photo"):
     f = request.files.get(key)
     require(f, "Invalid photo", 400)
-    require(len(f.stream.read(5242881)) <= 5242880, "Invalid photo", 400)
+    require(f.stream.seek(0, 2) <= 25 * 1024**2, "Photo too large", 400)
     f.stream.seek(0)
     name = secrets.token_hex(16) + ".jpg"
     try:
-        with Image.open(f.stream, formats=["JPEG", "PNG"]) as im:
-            if im.width * im.height > 16000000:
-                raise ValueError()
-            clean = ImageOps.exif_transpose(im).convert("RGB")
-            clean.thumbnail((1800, 1800))
+        formats = ["JPEG", "PNG", "WEBP", "HEIF", "AVIF", "GIF", "BMP", "TIFF", "ICO", "JPEG2000"]
+        with Image.open(f.stream, formats=formats) as im:
+            require(im.width * im.height <= 52000000 and max(im.size) <= 20000, "Photo dimensions too large", 400)
+            im.draft("RGB", (1800, 1800))
+            im.thumbnail((1800, 1800))
+            clean = ImageOps.exif_transpose(im)
+            if clean.has_transparency_data:
+                rgba = clean.convert("RGBA")
+                clean = Image.new("RGB", rgba.size, "white")
+                clean.paste(rgba, mask=rgba.getchannel("A"))
+            else:
+                clean = clean.convert("RGB")
             clean.info.clear()
-            clean.save(DATA / name, "JPEG")
-    except (OSError, ValueError, Image.DecompressionBombError):
+            buf = io.BytesIO()
+            clean.save(buf, "JPEG", quality=85)
+    except (OSError, ValueError, SyntaxError, RuntimeError, OverflowError, EOFError, IndexError, Image.DecompressionBombError):
         abort(400, "Invalid photo")
+    (DATA / name).write_bytes(buf.getvalue())
     return name
 
 
@@ -488,6 +500,7 @@ def change(rid, action):
     if action in ("assign", "reject", "merge"):
         role("Dispatcher")
         valid(state == "Submitted")
+        check_dispatch(r, now())
         if action == "reject":
             sql("update reports set reason=? where id=?", field("reason"), rid)
             state = "Rejected"
@@ -608,11 +621,60 @@ def capacity(crew):
     require(active(crew) < MAX_JOBS, "Crew full", 409)
 
 
+def dispatch_state(created, current):
+    elapsed = current - created
+    if elapsed > DISPATCH_SECONDS:
+        return "overdue"
+    if elapsed >= DISPATCH_SECONDS * WARN_FRACTION:
+        return "warning"
+    return "pending"
+
+
+def check_dispatch(r, current):
+    """Called under the existing write lock, including just before triage."""
+    if r["status"] != "Submitted" or r["created"] is None:
+        return
+    state = dispatch_state(r["created"], current)
+    if state == "pending":
+        return
+    sent = {row[0] for row in sql(
+        "select event from audit where report=? and event in ('dispatch-warning','dispatch-overdue')",
+        r["id"],
+    )}
+    deadline = r["created"] + DISPATCH_SECONDS
+    if "dispatch-warning" not in sent:
+        recipients = [x[0] for x in sql("select id from users where role='Dispatcher'")]
+        event(r, "dispatch-warning", "Submitted", recipients, deadline=deadline)
+    if state == "overdue" and "dispatch-overdue" not in sent:
+        recipients = [x[0] for x in sql("select id from users where role in ('Supervisor','Admin')")]
+        event(r, "dispatch-overdue", "Submitted", recipients, deadline=deadline)
+
+
+@app.get("/api/dispatch")
+def dispatch_monitor():
+    role("Dispatcher", "Admin", "Supervisor")
+    current = now()
+    items = rows(
+        "select id,category,district,created from reports "
+        "where status='Submitted' and created is not null order by created,id"
+    )
+    for item in items:
+        item.update(state=dispatch_state(item["created"], current),
+                    elapsed=max(0, current-item["created"]),
+                    deadline=item["created"] + DISPATCH_SECONDS)
+    return dict(items=items, limit=DISPATCH_SECONDS)
+
+
 def tick():
     with app.app_context(), closing(connect()) as db, db:
         g.db = db
         sql("BEGIN IMMEDIATE")
         t = now()
+        for r in rows(
+            "select id,created,status from reports where status='Submitted' and created<=?",
+            t - round(DISPATCH_SECONDS * WARN_FRACTION),
+        ):
+            check_dispatch(r, t)
         for r in rows(
             "select * from reports where status in ('Assigned','In progress','Resolved')"
         ):
@@ -804,3 +866,65 @@ def export():
 
 
 OPEN = ("Submitted", "Assigned", "In progress")
+
+
+@app.get("/sla-demo")
+def sla_demo():
+    from config import HOURS, WARN_FRACTION, staff_name, DEPTS, STAFF_GROUPS
+
+    role("Admin", "Supervisor")
+    stage = request.args.get("step", 0, type=int)
+    if stage not in range(6):
+        abort(400)
+    ar = request.args.get("lang", "ar") != "en"
+    lang = "ar" if ar else "en"
+    categories = {dept:category for category,dept in DEPTS.items()}
+    groups = {dept:[] for dept in categories}
+    for row in rows("select id,department from crews order by id"):
+        if row["department"] in groups:
+            groups[row["department"]].append(row["id"])
+    groups = {k:v for k,v in groups.items() if v}
+    if not groups:
+        abort(503)
+    chosen = request.args.get("dept", next(iter(groups)))
+    if chosen not in groups:
+        abort(400)
+    crew = request.args.get("crew", type=int) if "crew" in request.args else groups[chosen][0]
+    if crew not in groups[chosen]:
+        abort(400)
+    category = categories[chosen]
+    labels = {k:STAFF_GROUPS[k][lang] for k in groups}
+    issue = {"Pothole":"حفرة", "Garbage":"نفايات", "Broken light":"عطل إنارة",
+             "Blocked drain":"انسداد مصرف"}.get(category,category) if ar else category
+    duration = HOURS["High"] * 3600
+    warning = round(duration * WARN_FRACTION)
+    times = [0, warning-1, warning, duration, duration+1, duration+61]
+    def clock(n):
+        return f"{n//3600:02d}:{n//60%60:02d}:{n%60:02d}"
+
+    # An independent Flask context gives this run a fresh g.db.
+    with app.app_context(), closing(sqlite3.connect(":memory:")) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("pragma foreign_keys=on")
+        db.executescript((ROOT / "schema.sql").read_text(encoding="utf8"))
+        g.db = db
+        start = now() - times[stage]
+        db.execute("insert into crews values (?,?)", (crew, chosen))
+        db.execute("insert into users(role,crew,verified) values ('Crew',?,1),('Supervisor',null,1)", (crew,))
+        db.execute("""insert into reports(id,status,crew,category,district,priority,triaged,due)
+                      values(1,'Assigned',?,?,'North','High',?,?)""",(crew,category,start,start+duration))
+        for elapsed in times[:stage+1]:
+            check_sla(report(1), start+elapsed)
+        events = [dict(r) for r in db.execute("""select n.event,u.role from notices n
+                  join users u on u.id=n.user order by n.id""")]
+        item = report(1)
+        department = db.execute("select department from crews where id=?", (item["crew"],)).fetchone()[0]
+        assigned_crew = staff_name(department, item["crew"])["ar" if ar else "en"]
+        overdue = int(item["due"] < start+times[stage])
+        counts = [sum(e["role"]==role for e in events) for role in ("Crew","Supervisor")]
+        history = [(r["event"],r["previous"],r["status"]) for r in db.execute(
+            "select event,previous,status from audit order by id")]
+    return render_template("sla_demo.html", ar=ar, stage=stage, clocks=list(map(clock,times)),
+        warning=clock(warning), late=clock(duration+1), counts=counts, overdue=overdue, assigned_crew=assigned_crew,
+        groups=groups, departments=labels, chosen=chosen, crew_id=crew, issue=issue,
+        history=history, progress=min(100,100*times[stage]/duration))
