@@ -1,6 +1,6 @@
 # Part 2 verification guide
 
-Application revision 27385f9. Formal acceptance, live performance, uptime and accessibility need separate evidence.
+Source references apply to this checkout. Formal acceptance, live performance, uptime and accessibility need separate evidence.
 
 ## Functional requirements
 

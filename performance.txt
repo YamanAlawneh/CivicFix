@@ -1,4 +1,15 @@
+Local Windows WSGI checks after moving connection setup outside the write lock.
+Three separate runs. No HTTP, TLS or browser time.
+
 300 concurrent Flask clients / 3000 residents / 20 crews / 5000 initial reports
-POST reports 150 p95 1.777 s, errors 0 under 2s 100.0 %
-GET dashboard 150 p95 0.21 s, errors 0 under 2s 100.0 %
-Total 300 p95 1.719 s, errors 0 under 2s 100.0 %
+POST reports 150 p95 0.855 s, errors 0 under 2s 100.0 %
+GET dashboard 150 p95 0.576 s, errors 0 under 2s 100.0 %
+Total 300 p95 0.81 s, errors 0 under 2s 100.0 %
+300 concurrent Flask clients / 3000 residents / 20 crews / 5000 initial reports
+POST reports 150 p95 0.842 s, errors 0 under 2s 100.0 %
+GET dashboard 150 p95 0.534 s, errors 0 under 2s 100.0 %
+Total 300 p95 0.821 s, errors 0 under 2s 100.0 %
+300 concurrent Flask clients / 3000 residents / 20 crews / 5000 initial reports
+POST reports 150 p95 1.1 s, errors 0 under 2s 100.0 %
+GET dashboard 150 p95 0.518 s, errors 0 under 2s 100.0 %
+Total 300 p95 1.061 s, errors 0 under 2s 100.0 %

@@ -144,11 +144,11 @@ def begin():
                 session["csrf"].encode(),
             )
         )
+    # Open connections in parallel. Serialize writes only from BEGIN through cleanup.
+    g.db = connect()
     if request.method == "POST":
         writer.acquire()
         g.writer = True
-    g.db = connect()
-    if request.method == "POST":
         sql("BEGIN IMMEDIATE")
     g.user = one("select * from users where id=? and verified=1", session.get("uid"))
 

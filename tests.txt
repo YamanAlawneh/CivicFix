@@ -5,11 +5,11 @@ ______________ coverage: platform win32, python 3.12.16-final-0 _______________
 
 Name             Stmts   Miss  Cover
 ------------------------------------
-app.py             545     14    97%
+app.py             544     14    97%
 config.py           17      0   100%
 maintenance.py      45      6    87%
 server.py          119     41    66%
 ------------------------------------
-TOTAL              726     61    92%
-Required test coverage of 70.0% reached. Total coverage: 91.60%
-78 passed in 23.17s
+TOTAL              725     61    92%
+Required test coverage of 70.0% reached. Total coverage: 91.59%
+78 passed in 22.67s

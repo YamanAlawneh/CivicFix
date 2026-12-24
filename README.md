@@ -28,14 +28,16 @@ On a private course VM, bind the same service to loopback and forward localhost 
 6. Pilot defaults live in config.py and static/ui.js. North/South and category labels are illustrative. Change departments only with a matching crew data migration. Reopening returns to In progress with the same deadline. If the original crew has eight active jobs, the reopened report stays In progress with its original deadline. The dispatcher receives a capacity notice and reassigns it to an available crew in the same department. It still counts in the department dashboard.
 
 ## Verification
-After activating the virtual environment or replacing python with .venv/Scripts/python.exe on Windows
+Node.js is only needed for the two JavaScript checks. After activating the virtual environment or replacing python with .venv/Scripts/python.exe on Windows
 
 ```sh
 python -m pytest -q --cov=. --cov-config=.coveragerc
+node --check static/ui.js
+node --check static/sla_picker.js
 python load_test.py
 ```
 
-The tests create temporary databases. tests.txt records 78 passing tests and 91.60% Python coverage at 27385f9. performance.txt is an earlier local benchmark. The load script uses 300 Flask clients in one synchronized burst without HTTP transport, TLS or browser overhead. CI runs tests on pushes and pull requests. A full target-server test and native browser acceptance checks are still required. Do not upload instance/, .venv/, passwords or test inbox links. Git ignores generated data. For a manual upload use the clean source archive, extracted first.
+The tests create temporary databases. tests.txt records 78 passing tests and 91.59% Python coverage. performance.txt records three local runs following the database connection update. The load script uses 300 Flask clients in one synchronized burst without HTTP transport, TLS or browser overhead. CI runs tests on pushes and pull requests. A full target-server test and native browser acceptance checks are still required. Do not upload instance/, .venv/, passwords or test inbox links. Git ignores generated data. For a manual upload use the clean source archive, extracted first.
 
 ## Operations
 server.py starts the HTTPS service, simulated authorization-code issuer and a one-minute maintenance loop. app.py enforces transactions, role checks, notifications and state changes. schema.sql is the initial schema. Keep instance/ outside source control. Set CIVIC_DATA to a private persistent directory to relocate it. Do not use the demo identity service on a public network.
