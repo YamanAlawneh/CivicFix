@@ -34,10 +34,21 @@ staff = OAuth(app).register(
 )
 
 
+@app.get("/staff/change")
+def change_department():
+    return render_template(
+        "staff.html", language=session.get("staff_language", "ar"),
+        groups=STAFF_GROUPS, selected=session.get("staff_group", ""),
+    )
+
+
 @app.get("/staff")
 def staff_login():
     group = request.args.get("group", "")
     valid(not group or group in STAFF_GROUPS)
+    previous = session.pop("challenge", None)
+    if previous:
+        staff.framework.clear_state_data(session, previous[1])
     session["staff_group"] = group
     session["staff_language"] = "en" if request.args.get("lang") == "en" else "ar"
     return staff.authorize_redirect(CALLBACK)
@@ -116,12 +127,17 @@ def authorize():
         language=language,
         group=STAFF_GROUPS[group][language] if group else "",
         accounts=accounts,
+        selection=q["state"],
         csrf=session["csrf"],
     )
 
 
 @app.post("/demo/select")
 def select_account():
+    selection = request.form.get("selection")
+    current = session.get("challenge")
+    if selection is not None and (not current or selection != current[1]):
+        return redirect("/staff/change", code=303)
     challenge = session.pop("challenge", None)
     valid(challenge)
     nonce, state = challenge

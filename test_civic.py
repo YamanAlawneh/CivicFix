@@ -815,3 +815,23 @@ def test_dispatch_demo(sub):
             assert "sla_picker.js" not in page.text
     assert c.get(url + "&step=6").status_code == 400
     assert (me(), get("dispatch").json) == before
+
+@pytest.mark.parametrize("lang", ["ar", "en"])
+def test_change_department_and_stale_tab(lang, monkeypatch):
+    who("1")
+    def redirect_to_provider(callback):
+        from flask import redirect, request
+        return redirect("/demo/authorize?" + server.urlencode(dict(
+            client_id=server.CLIENT, redirect_uri=callback, nonce="n",
+            state=request.args["group"], response_type="code")))
+    monkeypatch.setattr(server.staff, "authorize_redirect", redirect_to_provider)
+    for group, subject in [("Admin", "admin"), ("Supervisor", "supervisor"), ("Roads", "crew1")]:
+        page = c.get(f"/staff?lang={lang}&group={group}", follow_redirects=True)
+        assert page.status_code == 200 and f'value="{subject}"' in page.text
+        assert 'href="/staff/change"' in page.text
+        picker = c.get("/staff/change")
+        assert f'lang="{lang}"' in picker.text and f'value="{group}" selected' in picker.text
+    old = c.post("/demo/select", data=dict(csrf="test", sub="admin", selection="Admin"))
+    assert old.status_code == 303 and old.location == "/staff/change"
+    current = c.post("/demo/select", data=dict(csrf="test", sub="crew1", selection="Roads"))
+    assert current.status_code == 302 and "state=Roads" in current.location

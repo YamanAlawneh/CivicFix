@@ -6,7 +6,7 @@ Source references apply to this checkout. Formal acceptance, live performance, u
 
 | Requirement | Check or limitation | Source |
 |---|---|---|
-| FR-01 · M · Accounts | Verify resident email and simulate staff sign-in. Try a protected action with the wrong role. | [app.py:191](app.py#L191) [server.py:47](server.py#L47) [test_civic.py:295](test_civic.py#L295) |
+| FR-01 · M · Accounts | Verify resident email and simulate staff sign-in. Try a protected action with the wrong role. | [app.py:191](app.py#L191) [server.py:38](server.py#L38) [test_civic.py:820](test_civic.py#L820) [test_civic.py:295](test_civic.py#L295) |
 | FR-02 · M · Submission | Create five reports and check the sixth against the rolling limit. | [app.py:392](app.py#L392) [test_civic.py:121](test_civic.py#L121) |
 | FR-03 · M · Duplicate handling | Suggest nearby open matches, merge into a valid master and check subscriptions. | [app.py:311](app.py#L311) [app.py:500](app.py#L500) [test_civic.py:130](test_civic.py#L130) |
 | FR-04 · M · Priority | The three deadlines are 24, 72 and 168 hours after triage. | [config.py:12](config.py#L12) [test_civic.py:178](test_civic.py#L178) |
@@ -28,8 +28,8 @@ Source references apply to this checkout. Formal acceptance, live performance, u
 | Requirement | Check or limitation | Source |
 |---|---|---|
 | NFR-01 · Performance | The saved local workload meets the sampled target. Repeat on deployment before making a live performance claim. | [load_test.py:12](load_test.py#L12) [performance.txt:1](performance.txt#L1) |
-| NFR-02 · Availability | Availability requires observed uptime over a defined window. A working link alone cannot establish this target. | [server.py:195](server.py#L195) |
-| NFR-03 · Security controls | Trace identity, password verification, transport and role checks. The demo provider is simulated. | [server.py:170](server.py#L170) [app.py:191](app.py#L191) [app.py:120](app.py#L120) |
+| NFR-02 · Availability | Availability requires observed uptime over a defined window. A working link alone cannot establish this target. | [server.py:211](server.py#L211) |
+| NFR-03 · Security controls | Trace identity, password verification, transport and role checks. The demo provider is simulated. | [server.py:186](server.py#L186) [app.py:191](app.py#L191) [app.py:120](app.py#L120) |
 | NFR-04 · OWASP | Controls and negative tests provide evidence. A release-level security assessment is a separate requirement. | [app.py:132](app.py#L132) [app.py:93](app.py#L93) [test_civic.py:348](test_civic.py#L348) |
 | NFR-05 · Privacy | Review public fields and retention separately. The routine anonymizes portions of old records and removes inactive resident accounts. Legal compliance requires independent review. | [maintenance.py:7](maintenance.py#L7) [app.py:711](app.py#L711) [test_civic.py:446](test_civic.py#L446) |
 | NFR-06 · Accessibility | Bilingual UI and direction handling are implemented. Full accessibility needs a separate assessment. | [static/ui.js:1](static/ui.js#L1) [templates/sla_demo.html:1](templates/sla_demo.html#L1) |
