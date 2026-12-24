@@ -688,3 +688,29 @@ def test_location_required_even_on_duplicate_override():
                 lon=35.8, description="missing fix").status_code == 400
     assert create("2", deviceLat=32.55, **{"continue":"yes"}).status_code == 400
     assert not me()["reports"]
+
+
+@pytest.mark.parametrize("lang,label", [("ar", "بلاغات نشطة"), ("en", "Active reports")])
+def test_crew_picker_counts(lang, label):
+    def picker():
+        with c.session_transaction() as session:
+            session.update(staff_group="Roads", staff_language=lang)
+        page = c.get("/demo/authorize", query_string=dict(
+            client_id=server.CLIENT, redirect_uri=server.CALLBACK,
+            nonce="n", state="s", response_type="code"))
+        assert page.status_code == 200
+        return dict(re.findall(r'<option value="([^"]+)">([^<]+)</option>', page.text))
+
+    create()
+    assign()
+    create(lat=32.44)
+    assign(2)
+    who("crew1")
+    assert act("accept").status_code == 200
+    assert act("start").status_code == 200
+    choices = picker()
+    assert len(choices) == 5
+    assert choices["crew1"].endswith(label + ": 2")
+    assert choices["crew2"].endswith(label + ": 0")
+    assert act("resolve", note="done", photo=image()).status_code == 200
+    assert picker()["crew1"].endswith(label + ": 1")

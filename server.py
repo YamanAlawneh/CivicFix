@@ -99,14 +99,18 @@ def authorize():
     group = session.get("staff_group", "")
     language = session.get("staff_language", "ar")
     accounts = []
-    for row in sql("""select subject,crew,coalesce(c.department,u.role) as section
+    for row in sql("""select subject,u.crew,coalesce(c.department,u.role) as section,
+        (select count(*) from reports r where r.crew=u.crew
+         and r.status in ('Assigned','In progress')) as active_count
         from users u left join crews c on c.id=u.crew
         where subject is not null order by u.id"""):
         if group and row["section"] != group:
             continue
-        accounts.append(
-            (row["subject"], staff_name(row["section"], row["crew"])[language])
-        )
+        name = staff_name(row["section"], row["crew"])[language]
+        if row["crew"] is not None:
+            label = "بلاغات نشطة" if language == "ar" else "Active reports"
+            name += f" · {label}: {row['active_count']}"
+        accounts.append((row["subject"], name))
     return render_template(
         "staff.html",
         language=language,
