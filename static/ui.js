@@ -19,6 +19,7 @@ const labels = {
     'Broken light': 'عطل إنارة',
     Garbage: 'نفايات',
     'Blocked drain': 'انسداد مصرف',
+    'District does not match location': 'المنطقة لا تطابق الموقع',
     North: 'الشمال',
     South: 'الجنوب',
     Roads: 'الطرق',
@@ -135,9 +136,18 @@ function account() {
         </form></article>`
 }
 
+let queueDistrict = ''
+function districtSelect(filter = false) {
+    const placeholder = filter ? t('كل المناطق','All districts') : t('اختر منطقة أو حدّد نقطة على الخريطة','Choose a district or tap the map')
+    return `<label>${t('المنطقة','District')}<select name="district" ${filter?'':'required'}>
+        <option value="">${placeholder}</option>
+        ${me.districts.map(d=>`<option value="${d}">${l(d)}</option>`).join('')}
+    </select></label>`
+}
+
 function compose() {
     const coords = input('lat', t('خط العرض', 'Latitude'), 'number', 'step=any min=-90 max=90') + input('lon', t('خط الطول', 'Longitude'), 'number', 'step=any min=-180 max=180')
-    return `<article><h2>${t('بلاغ جديد','New report')}</h2>${form('reports',select('category',t('الفئة','Category'),Object.keys(me.depts))+select('district',t('المنطقة','District'),me.districts)+`<small>${t('حدّد الموقع على الخريطة أو أدخل الإحداثيات','Tap the map or enter coordinates')}</small><div class="row">${coords}</div><label>${t('الوصف','Description')}<textarea required maxlength=1000 name=description></textarea></label><label>${t("صورة الموقع (اختياري)","Site photo (optional)")}<input name=original type=file accept="image/png,image/jpeg"></label>`,l('create'))}</article>`
+    return `<article><h2>${t('بلاغ جديد','New report')}</h2>${form('reports',select('category',t('الفئة','Category'),Object.keys(me.depts))+districtSelect()+`<small>${t('حدّد الموقع على الخريطة أو أدخل الإحداثيات','Tap the map or enter coordinates')}</small><div class="row">${coords}</div><label>${t('الوصف','Description')}<textarea required maxlength=1000 name=description></textarea></label><label>${t("صورة الموقع (اختياري)","Site photo (optional)")}<input name=original type=file accept="image/png,image/jpeg"></label>`,l('create'))}</article>`
 }
 
 function card(r) {
@@ -160,7 +170,7 @@ function card(r) {
 }
 
 function board() {
-    return `<article><h2>${t('أداء القسم حسب تاريخ الإسناد','Department performance by assignment date')}</h2>${form('dashboard',select('department',t('القسم','Department'),Object.values(me.depts))+input('from',t('من','From'),'date','value='+today.slice(0,7)+'-01')+input('to',t('إلى','To'),'date','value='+today),t('عرض النتائج','Show results'))}<output></output></article>`
+    return `<article><h2>${t('أداء القسم حسب تاريخ الإسناد','Department performance by assignment date')}</h2>${form('dashboard',select('department',t('القسم','Department'),Object.values(me.depts))+districtSelect(true)+input('from',t('من','From'),'date','value='+today.slice(0,7)+'-01')+input('to',t('إلى','To'),'date','value='+today),t('عرض النتائج','Show results'))}<output></output></article>`
 }
 
 function historyList(list) {
@@ -168,7 +178,10 @@ function historyList(list) {
 }
 
 function publicMap() {
-    return `<article><h2>${t('البلاغات المفتوحة','Open reports')} · ${points.length}</h2><div id="map" dir="ltr" role="region" aria-label="${t('خريطة البلاغات','Issue map')}"></div><div class="mapLine"><button id="resetJordan" class="alt">${t('عرض الأردن','Show Jordan')}</button><small id="mapHint" role="status">${t('كبّر الخريطة لعرض الشوارع','Zoom in for streets')}</small></div><small>${t('المواقع تقريبية لحماية الخصوصية','Locations are approximate for privacy')}</small>
+    return `<article><h2>${t('البلاغات المفتوحة','Open reports')} · ${points.length}</h2><div class="areaKey">
+        <span>${t('الشمال','North')}</span><span>${t('الجنوب','South')}</span>
+        <small>${t('حدّ الخدمة عند خط عرض','Service boundary at')} <bdi>${me.districtLat}° N</bdi></small>
+    </div><div id="map" dir="ltr" role="region" aria-label="${t('خريطة البلاغات','Issue map')}"></div><div class="mapLine"><button id="resetJordan" class="alt">${t('عرض الأردن','Show Jordan')}</button>${me.role==='Resident'?`<button id="clearPoint" type="button" class="alt">${t('مسح الموقع','Clear location')}</button>`:''}<small id="mapHint"  role="status">${t('كبّر الخريطة لعرض الشوارع','Zoom in for streets')}</small></div><small>${t('المواقع تقريبية لحماية الخصوصية','Locations are approximate for privacy')}</small>
  ${points.map(p=>`<div class="item"><button class="alt" data-focus="${p.id}">#${p.id} · ${l(p.category)}</button> ${l(p.status)} · ${t('متابعون','Followers')} ${p.followers}
  ${me.role==='Resident'?(me.reports.some(x=>x.id===p.id)||me.following.includes(p.id)?'✓':form('reports/'+p.id+'/follow','',l('follow'))):''}</div>`).join('')}</article>
  <details><summary>${t('بيانات البلاغات المغلقة','Closed report data')}</summary><form action="/api/month.csv">${input('month',t('الشهر','Month'),'month','value='+today.slice(0,7))}<button>CSV</button></form></details>`
@@ -195,8 +208,26 @@ function draw() {
     const base=map.createPane('local')
     base.style.zIndex=150
     const style={pane:'local',interactive:false}
-    L.polygon(jordan.border,{...style,stroke:false,fillColor:'#f6efdb',fillOpacity:1}).addTo(map)
+    // Clip the same Jordan outline at the service latitude for both views.
+    const cut = me.districtLat
+    const sections = {North:[], South:[]}
+    const side = lat => lat >= cut ? 'North' : 'South'
+    jordan.border.forEach(([y,x],i,ring)=>{
+        const [v,u] = ring[(i+1)%ring.length]
+        sections[side(y)].push([y,x])
+        if(side(y)!==side(v)){
+            const cross = [cut,x+(u-x)*(cut-y)/(v-y)]
+            sections.North.push(cross)
+            sections.South.push(cross)
+        }
+    })
+    for(const d of me.districts) {
+        L.polygon(sections[d],{...style,stroke:false,fillColor:d==='North'?'#c8e8de':'#ffe2b6',fillOpacity:1}).addTo(map)
+    }
     L.polyline(jordan.roads,{...style,color:'#d4ac70',weight:1.5,opacity:.85}).addTo(map)
+    L.polyline([[cut,bounds.getWest()],[cut,bounds.getEast()]],{
+        color:'#483760',weight:3,dashArray:'7 5',interactive:false
+    }).addTo(map)
     const outer=[[8,10],[8,65],[55,65],[55,10]]
     L.polygon([outer,jordan.border],{interactive:false,stroke:false,fillColor:'#deecec',fillOpacity:1,smoothFactor:0}).addTo(map)
     L.polyline(jordan.border,{color:'#39796d',weight:1.6,interactive:false}).addTo(map)
@@ -243,14 +274,54 @@ function draw() {
     streets.addTo(map)
     for (const p of points) L.circleMarker([p.lat,p.lon],{color:'#005847',fillOpacity:.85,radius:8})
         .bindPopup('#'+p.id+' · '+l(p.category)).addTo(map)
-    if (me.role==='Resident') map.on('click',e=>{
-        if(!insideJordan(e.latlng.lat,e.latlng.lng)) return notice(l('Choose a location inside Jordan'))
-        notice('')
-        if(pin) pin.remove()
-        pin=L.circleMarker(e.latlng,{color:'#b24000'}).addTo(map)
-        $('[name=lat]').value=e.latlng.lat.toFixed(6)
-        $('[name=lon]').value=e.latlng.lng.toFixed(6)
-    })
+    if (me.role==='Resident') {
+        const area=$('[name=district]'), lat=$('[name=lat]'), lon=$('[name=lon]')
+        const hint=$('#mapHint'), initial=hint.textContent
+        function unpin(){
+            pin?.remove()
+            pin=null
+            hint.textContent=initial
+        }
+        function reset(){
+            unpin()
+            lat.value=lon.value=area.value=''
+            notice('')
+        }
+        function locate(pan){
+            unpin()
+            const y=lat.valueAsNumber, x=lon.valueAsNumber
+            if(!Number.isFinite(y)||!Number.isFinite(x)) return
+            if(!insideJordan(y,x)){
+                area.value=''
+                hint.textContent=l('Choose a location inside Jordan')
+                return
+            }
+            area.value=side(y)
+            hint.textContent=t('الموقع المحدد · ','Selected location · ')+l(area.value)
+            pin=L.circleMarker([y,x],{color:'#a6320b',fillOpacity:0.8,interactive:false}).addTo(map)
+            if(pan) map.panTo([y,x],{animate:false})
+        }
+        map.on('click',e=>{
+            const y=e.latlng.lat.toFixed(6), x=e.latlng.lng.toFixed(6)
+            if(!insideJordan(+y,+x)) return notice(l('Choose a location inside Jordan'))
+            notice('')
+            lat.value=y
+            lon.value=x
+            locate(false)
+        })
+        lat.oninput=lon.oninput=()=>locate(true)
+        area.onchange=()=>{
+            const d=area.value
+            reset()
+            area.value=d
+            map.fitBounds(d?sections[d]:bounds,{padding:[15,18],animate:false})
+            if(d) hint.textContent=t('حدّد نقطة في ','Choose a point in ')+l(d)
+        }
+        $('#clearPoint').onclick=()=>{
+            reset()
+            map.fitBounds(bounds,{padding:[15,18],animate:false})
+        }
+    }
     document.querySelectorAll('[data-focus]').forEach(btn=>btn.onclick=()=>{
         const p=points.find(x=>x.id==btn.dataset.focus)
         map.setView([p.lat,p.lon],17)
@@ -270,10 +341,23 @@ async function render() {
     const resident = me.role === 'Resident'
     const side = !me.role ? account() : (resident ? compose() : '') + `<article><h2>${t('الإشعارات','Notifications')}</h2>${historyList(me.notices)}</article>`
     const empty = t('لا توجد بلاغات حاليًا', 'No reports yet')
-    const reports = me.reports ? `<h2>${resident?t('بلاغاتي','My reports'):t('قائمة العمل','Work queue')}</h2>${me.reports.map(card).join('')||empty}` : ''
+    const workQueue=['Dispatcher','Crew'].includes(me.role)
+    const reports = me.reports ? `<h2>${resident?t('بلاغاتي','My reports'):t('قائمة العمل','Work queue')}</h2>${workQueue?districtSelect(true)+'<div id="queue"></div>':me.reports.map(card).join('')||empty}` : ''
     const audit = me.audit ? `<article><h2>${t('سجل التدقيق · الإجراء والمستخدم والحالة','Audit · action, actor and status')}</h2>${historyList(me.audit)}</article>` : ''
     if (map) map.remove()
     $('#view').innerHTML = `<h1>${me.role?l(me.role):t('بلاغات الخدمات البلدية','Municipal service reports')}</h1><div class="grid"><section>${['Admin','Supervisor'].includes(me.role)?board():''}${audit}${!me.role||resident?publicMap():''}${reports}</section><aside>${side}</aside></div>`
+    if (workQueue) {
+        const filter=$('#view section [name=district]')
+        const queue=$('#queue')
+        filter.value=queueDistrict
+        filter.onchange=()=>{
+            queueDistrict=filter.value
+            queue.innerHTML=me.reports.filter(r=>!queueDistrict||r.district===queueDistrict).map(card).join('')||empty
+        }
+        filter.onchange()
+    }
+    const dashboard=$('[data-url="dashboard"]')
+    if(dashboard) dashboard.onchange=()=>{ $('output').textContent='' }
     if ($('#map')) draw()
     if (location.hash === '#staff' && $('#staff')) {
         $('#staff').scrollIntoView()

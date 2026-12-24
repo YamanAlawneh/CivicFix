@@ -519,7 +519,9 @@ def test_email_failure_can_retry(monkeypatch):
     ],
 )
 def test_jordan_cities(lat, lon):
-    assert create(lat=lat, lon=lon).status_code == 201
+    district = "South" if lat in (29.53, 30.33) else "North"
+    assert create(lat=lat, lon=lon, district=district).status_code == 201
+    assert me()["reports"][0]["district"] == district
 
 
 @pytest.mark.parametrize("lat,lon", [(31.77, 35.22), (33.3, 36.3), (30, 38), (25, 55)])
@@ -527,6 +529,27 @@ def test_outside_jordan(lat, lon):
     assert create(lat=lat, lon=lon).status_code == 400
     assert post("near", category="Pothole", lat=lat, lon=lon).status_code == 400
     assert get("map").json == []
+
+
+@pytest.mark.parametrize("lat,district", [(31.5,"North"), (31.49999,"South"), (31.18,"South")])
+def test_service_boundary(lat, district):
+    wrong = "North" if district == "South" else "South"
+    assert create(lat=lat, district=wrong).status_code == 400
+    assert not me()["reports"]
+    assert create(lat=lat, district=district).status_code == 201
+    assert me()["districtLat"] == 31.5
+
+
+def test_service_dashboard():
+    create(lat=29.53, lon=35.01, district="South")
+    assign()
+    resolve()
+    who("supervisor")
+    path = "dashboard?department=Roads&from=2020-01-01&to=2035-01-01&district="
+    assert get(path+"South").json["resolved"] == 1
+    assert get(path+"North").json["resolved"] == 0
+    assert get(path).json["resolved"] == 1
+    assert get(path+"other").status_code == 400
 
 
 def test_existing_foreign_report_hidden():

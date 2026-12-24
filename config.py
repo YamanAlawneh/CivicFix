@@ -6,6 +6,8 @@ DEPTS = {
     "Garbage": "Sanitation",
     "Blocked drain": "Drainage",
 }
+# Pilot service areas, not administrative borders. The line belongs to North.
+DISTRICT_LAT = 31.5
 DISTRICTS = ["North", "South"]
 HOURS = {"High": 24, "Medium": 72, "Low": 168}
 RADIUS_M = 50

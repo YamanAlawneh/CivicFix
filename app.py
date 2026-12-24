@@ -36,6 +36,7 @@ from config import (
     STAFF_GROUPS,
     staff_name,
     DISTRICTS,
+    DISTRICT_LAT,
     HOURS,
     RADIUS_M,
     MAX_REPORTS,
@@ -349,6 +350,9 @@ def event(r, action, status, targets=None):
 def create():
     role("Resident")
     cat, lat, lon = location()
+    if request.path == "/api/reports":
+        district = "North" if lat >= DISTRICT_LAT else "South"
+        require(field("district") == district, "District does not match location", 400)
     matches = near(cat, lat, lon)
     if request.path.endswith("near"):
         return dict(matches=matches)
@@ -363,8 +367,6 @@ def create():
         "Daily limit",
         429,
     )
-    district = field("district")
-    valid(district in DISTRICTS)
     rid = sql(
         "insert into reports(owner,category,district,lat,lon,description,created) values(?,?,?,?,?,?,?)",
         uid,
@@ -607,7 +609,7 @@ def public():
 @app.get("/api/me")
 def me():
     u = g.user
-    data = dict(depts=DEPTS, districts=DISTRICTS, staffGroups=STAFF_GROUPS)
+    data = dict(depts=DEPTS, districts=DISTRICTS, districtLat=DISTRICT_LAT, staffGroups=STAFF_GROUPS)
     if not u:
         return data
     uid = u["id"]
@@ -698,7 +700,8 @@ def dashboard():
     dept = request.args.get("department")
     a = date(request.args.get("from", ""))
     b = date(request.args.get("to", "")) + DAY
-    valid(a < b and dept in DEPTS.values())
+    district = request.args.get("district", "")
+    valid(a < b and dept in DEPTS.values() and (not district or district in DISTRICTS))
     categories = [c for c, d in DEPTS.items() if d == dept]
     placeholders = ",".join("?" for _ in categories)
     return dict(
@@ -706,11 +709,14 @@ def dashboard():
             f"""select count(resolved) resolved,
  round(100.0*count(case when resolved<=due then 1 end)/max(count(resolved),1),1) ontime,
  count(case when status in ('Assigned','In progress') and due<? then 1 end) overdue
- from reports where category in ({placeholders}) and triaged>=? and triaged<?""",
+ from reports where category in ({placeholders}) and triaged>=? and triaged<?
+ and (?='' or district=?)""",
             now(),
             *categories,
             a,
             b,
+            district,
+            district,
         )
     )
 
