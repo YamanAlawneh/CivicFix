@@ -68,6 +68,10 @@ def create(user="1", **kw):
         lon=35.8,
     )
     data.update(kw)
+    data.setdefault("deviceLat", data["lat"])
+    data.setdefault("deviceLon", data["lon"])
+    data.setdefault("accuracy", 5)
+    data.setdefault("fixTime", a.now())
     return post("reports", **data)
 
 
@@ -656,3 +660,31 @@ def test_manual_message(sender):
     resolve()
     who(sender)
     assert act("message", crew=1, message="closed").status_code == 400
+
+
+@pytest.mark.parametrize("metres,expected", [(0,201),(50,201),(99.99,201),(100,201),(100.01,400),(150,400)])
+def test_report_radius(metres, expected):
+    import math
+    y = 32.54321 + math.degrees(metres / 6371000)
+    assert create(deviceLat=y).status_code == expected
+    assert len(me()["reports"]) == int(expected == 201)
+    assert me()["reportRadius"] == 100
+
+
+@pytest.mark.parametrize("bad", [
+    {"deviceLat": 31.95, "deviceLon": 35.91}, {"deviceLon": 35.802},
+    {"deviceLat": "nan"}, {"deviceLon": "inf"}, {"accuracy": 101},
+    {"accuracy": 0}, {"fixTime": 0}, {"fixTime": 9999999999},
+])
+def test_location_invalid(bad):
+    assert create(**bad).status_code == 400
+    assert not me()["reports"]
+
+
+def test_location_required_even_on_duplicate_override():
+    assert create().status_code == 201
+    who("2")
+    assert post("reports", category="Pothole", district="North", lat=32.54321,
+                lon=35.8, description="missing fix").status_code == 400
+    assert create("2", deviceLat=32.55, **{"continue":"yes"}).status_code == 400
+    assert not me()["reports"]

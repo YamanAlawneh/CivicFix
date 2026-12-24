@@ -53,6 +53,8 @@ def run():
                         category="Pothole",
                         lat=31.8 + i / 1000,
                         lon=35.9,
+                        deviceLat=31.8 + i / 1000, deviceLon=35.9,
+                        accuracy=5, fixTime=a.now(),
                         district="North",
                         description="load",
                     ),

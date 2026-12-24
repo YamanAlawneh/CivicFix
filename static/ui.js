@@ -20,6 +20,8 @@ const labels = {
     Garbage: 'نفايات',
     'Blocked drain': 'انسداد مصرف',
     'District does not match location': 'المنطقة لا تطابق الموقع',
+    'Fresh precise location required': 'يلزم موقع حديث ودقيق. فعّل الموقع الدقيق وأعد المحاولة.',
+    'Report must be within 100 m of your location': 'اختر موقع بلاغ ضمن ١٠٠ متر من موقعك الحالي.',
     North: 'الشمال',
     South: 'الجنوب',
     Roads: 'الطرق',
@@ -153,7 +155,7 @@ function districtSelect(filter = false) {
 
 function compose() {
     const coords = input('lat', t('خط العرض', 'Latitude'), 'number', 'step=any min=-90 max=90') + input('lon', t('خط الطول', 'Longitude'), 'number', 'step=any min=-180 max=180')
-    return `<article><h2>${t('بلاغ جديد','New report')}</h2>${form('reports',select('category',t('الفئة','Category'),Object.keys(me.depts))+districtSelect()+`<small>${t('حدّد الموقع على الخريطة أو أدخل الإحداثيات','Tap the map or enter coordinates')}</small><div class="row">${coords}</div><label>${t('الوصف','Description')}<textarea required maxlength=1000 name=description></textarea></label><label>${t("صورة الموقع (اختياري)","Site photo (optional)")}<input name=original type=file accept="image/png,image/jpeg"></label>`,l('create'))}</article>`
+    return `<article><h2>${t('بلاغ جديد','New report')}</h2>${form('reports',select('category',t('الفئة','Category'),Object.keys(me.depts))+districtSelect()+`<small>${t('اضغط «تحديد موقعي» أو أدخل الإحداثيات. يلزم إذن الموقع عند الإرسال، والحد ١٠٠ متر من موقعك.','Use Locate me or enter coordinates. Location permission is required on submission. Stay within 100 m.')}</small><div class="row">${coords}</div><label>${t('الوصف','Description')}<textarea required maxlength=1000 name=description></textarea></label><label>${t("صورة الموقع (اختياري)","Site photo (optional)")}<input name=original type=file accept="image/png,image/jpeg"></label>`,l('create'))}</article>`
 }
 
 function card(r) {
@@ -203,13 +205,29 @@ function publicMap() {
     return `<article><h2>${t('البلاغات المفتوحة','Open reports')} · ${points.length}</h2><div class="areaKey">
         <span>${t('الشمال','North')}</span><span>${t('الجنوب','South')}</span>
         <small>${t('حدّ الخدمة عند خط عرض','Service boundary at')} <bdi>${me.districtLat}° N</bdi></small>
-    </div><div id="map" dir="ltr" role="region" aria-label="${t('خريطة البلاغات','Issue map')}"></div><div class="mapLine"><button id="resetJordan" class="alt">${t('عرض الأردن','Show Jordan')}</button>${me.role==='Resident'?`<button id="clearPoint" type="button" class="alt">${t('مسح الموقع','Clear location')}</button>`:''}<small id="mapHint"  role="status">${t('كبّر الخريطة لعرض الشوارع','Zoom in for streets')}</small></div><small>${t('المواقع تقريبية لحماية الخصوصية','Locations are approximate for privacy')}</small>
+    </div><div id="map" dir="ltr" role="region" aria-label="${t('خريطة البلاغات','Issue map')}"></div><div class="mapLine"><button id="resetJordan" class="alt">${t('عرض الأردن','Show Jordan')}</button>${me.role==='Resident'?`<button id="locateMe" type="button">${t('تحديد موقعي','Locate me')}</button><button id="clearPoint" type="button" class="alt">${t('مسح الموقع','Clear location')}</button>`:''}<small id="mapHint"  role="status">${t('كبّر الخريطة لعرض الشوارع','Zoom in for streets')}</small></div><small>${t('المواقع تقريبية لحماية الخصوصية','Locations are approximate for privacy')}</small>
  ${points.map(p=>`<div class="item"><button class="alt" data-focus="${p.id}">#${p.id} · ${l(p.category)}</button> ${l(p.status)} · ${t('متابعون','Followers')} ${p.followers}
  ${me.role==='Resident'?(me.reports.some(x=>x.id===p.id)||me.following.includes(p.id)?'✓':form('reports/'+p.id+'/follow','',l('follow'))):''}</div>`).join('')}</article>
  <details><summary>${t('بيانات البلاغات المغلقة','Closed report data')}</summary><form action="/api/month.csv">${input('month',t('الشهر','Month'),'month','value='+today.slice(0,7))}<button>CSV</button></form></details>`
 }
 
-let jordan
+let jordan, checkReportLocation
+function deviceFix() {
+    if(!navigator.geolocation) throw Error(t('الموقع غير متاح. افتح الموقع باتصال آمن.','Location unavailable. Use HTTPS.'))
+    return new Promise((resolve,reject)=>{
+        navigator.geolocation.getCurrentPosition(pos=>{
+            const {latitude,longitude,accuracy}=pos.coords
+            if(!(accuracy>0 && accuracy<=me.reportRadius) || Date.now()-pos.timestamp>60000){
+                reject(Error(l('Fresh precise location required')))
+                return
+            }
+            resolve({latitude,longitude,accuracy,stamp:pos.timestamp/1000})
+        },err=>reject(Error(err.code===1?
+            t('اسمح بالوصول للموقع من إعدادات المتصفح لتقديم البلاغ.','Allow location access in browser settings to submit a report.'):
+            t('تعذّر تحديد موقعك. فعّل الموقع وحاول مجددًا.','Could not locate you. Enable location and retry.'))),
+        {enableHighAccuracy:true,maximumAge:0,timeout:15000})
+    })
+}
 function insideJordan(lat, lon) {
     let inside = false
     const ring = jordan.border
@@ -290,7 +308,7 @@ function draw() {
         e.tile.style.display='none'
         if(!map || !map.hasLayer(streets)) return
         map.removeLayer(streets)
-        map.fitBounds(bounds,{padding:[15,18],animate:false})
+        if(!$('#locateMe')) map.fitBounds(bounds,{padding:[15,18],animate:false})
         $('#mapHint').textContent=t('تعذّر تحميل الشوارع. خريطة الأردن المحلية متاحة.','Street tiles unavailable. Showing the local Jordan map.')
     })
     streets.addTo(map)
@@ -299,12 +317,73 @@ function draw() {
     if (me.role==='Resident') {
         const area=$('[name=district]'), lat=$('[name=lat]'), lon=$('[name=lon]')
         const hint=$('#mapHint'), initial=hint.textContent
+        const locateButton=$('#locateMe')
+        let device, zone, dot, revision=0
+        const distance=(y,x)=>device ? map.distance(device,[y,x]) : 0
+        const tooFar=(y,x)=>distance(y,x)>me.reportRadius+1e-7
+        const rangeError=()=>l('Report must be within 100 m of your location')
+        async function refreshFix(){
+            const current=++revision
+            locateButton.disabled=true
+            hint.textContent=t('جارٍ تحديد موقعك…','Locating…')
+            try {
+                const fix=await deviceFix()
+                if(current!==revision || !locateButton.isConnected) return
+                device=[fix.latitude,fix.longitude]
+                zone?.remove()
+                dot?.remove()
+                zone=L.circle(device,{radius:me.reportRadius,color:'#1262c9',fillOpacity:.12,weight:2,interactive:false}).addTo(map)
+                dot=L.circleMarker(device,{radius:6,weight:2,color:'white',fillColor:'#1262c9',fillOpacity:1,interactive:false}).addTo(map)
+                return fix
+            } catch(err) {
+                if(current!==revision) return
+                hint.textContent=err.message
+                throw err
+            } finally {
+                if(current===revision) locateButton.disabled=false
+            }
+        }
+        locateButton.onclick=async()=>{
+            notice('')
+            try {
+                const fix=await refreshFix()
+                if(!fix) return
+                if(!insideJordan(...device)){
+                    hint.textContent=l('Choose a location inside Jordan')
+                    return
+                }
+                map.fitBounds(zone.getBounds(),{padding:[25,25],animate:false})
+                lat.value=device[0].toFixed(6)
+                lon.value=device[1].toFixed(6)
+                locate(false)
+            } catch(err) { notice(err.message) }
+        }
+        checkReportLocation=async data=>{
+            const fix=await refreshFix()
+            if(!fix) return false
+            const y=Number(data.get('lat')), x=Number(data.get('lon'))
+            locate(false)
+            if(tooFar(y,x)){
+                map.fitBounds(zone.getBounds(),{padding:[25,25],animate:false})
+                throw Error(rangeError())
+            }
+            data.set('deviceLat',fix.latitude)
+            data.set('deviceLon',fix.longitude)
+            data.set('accuracy',fix.accuracy)
+            data.set('fixTime',fix.stamp)
+            return true
+        }
         function unpin(){
             pin?.remove()
             pin=null
             hint.textContent=initial
         }
         function reset(){
+            ++revision
+            locateButton.disabled=false
+            zone?.remove()
+            dot?.remove()
+            device=null
             unpin()
             lat.value=lon.value=area.value=''
             notice('')
@@ -320,18 +399,34 @@ function draw() {
             }
             area.value=side(y)
             hint.textContent=t('الموقع المحدد · ','Selected location · ')+l(area.value)
-            pin=L.circleMarker([y,x],{color:'#a6320b',fillOpacity:0.8,interactive:false}).addTo(map)
+            if(tooFar(y,x)){
+                hint.textContent=rangeError()
+                return
+            }
+            if(device) hint.textContent+=' · '+Math.round(distance(y,x))+t(' متر من موقعك',' m from you')
+            pin=L.circleMarker([y,x],{color:'#a6320b',radius:10,fillOpacity:0.1,interactive:false}).addTo(map)
             if(pan) map.panTo([y,x],{animate:false})
         }
         map.on('click',e=>{
             const y=e.latlng.lat.toFixed(6), x=e.latlng.lng.toFixed(6)
-            if(!insideJordan(+y,+x)) return notice(l('Choose a location inside Jordan'))
+            if(!insideJordan(+y,+x)){
+                unpin()
+                lat.value=lon.value=area.value=''
+                hint.textContent=l('Choose a location inside Jordan')
+                return notice(hint.textContent)
+            }
+            if(tooFar(+y,+x)){
+                unpin()
+                lat.value=lon.value=area.value=''
+                hint.textContent=rangeError()
+                return notice(rangeError())
+            }
             notice('')
             lat.value=y
             lon.value=x
             locate(false)
         })
-        lat.oninput=lon.oninput=()=>locate(true)
+        lat.oninput=lon.oninput=()=>{notice(''); locate(true)}
         area.onchange=()=>{
             const d=area.value
             reset()
@@ -405,6 +500,7 @@ document.addEventListener('submit', async e => {
             return
         }
         if(url==='reports' && !insideJordan(Number(data.get('lat')),Number(data.get('lon')))) return notice(l('Choose a location inside Jordan'))
+        if(url==='reports' && !(await checkReportLocation(data))) return
         let r = await api(url, data)
         if (r.sent) {
             f.reset()
@@ -418,6 +514,7 @@ document.addEventListener('submit', async e => {
         if (r.matches) {
             if (!confirm(t('بلاغات مشابهة ضمن ٥٠ مترًا. هل تريد تقديم بلاغ منفصل؟ ', 'Nearby matches. Submit separately? ') + r.matches.join(', '))) return
             data.set('continue', 'yes')
+            if(!(await checkReportLocation(data))) return
             r = await api(url, data)
         }
         if (url === 'account/register') return notice(r.delivery === 'smtp' ? t('راجع بريدك الإلكتروني لتفعيل الحساب','Check your email to activate the account') : t('افتح رابط التفعيل الظاهر في نافذة تشغيل الخادم التجريبي', 'Open the verification link in the server console'))
@@ -426,6 +523,10 @@ document.addEventListener('submit', async e => {
         notice(r.dispute ? l('dispute') : t('تم الحفظ', 'Saved'))
     } catch (err) {
         notice(err.message)
+        if(url==='reports') {
+            $('#mapHint').textContent=err.message
+            $('#mapHint').scrollIntoView({block:'center'})
+        }
     } finally {
         e.submitter.disabled = false
     }

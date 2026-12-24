@@ -11,6 +11,7 @@ DISTRICT_LAT = 31.5
 DISTRICTS = ["North", "South"]
 HOURS = {"High": 24, "Medium": 72, "Low": 168}
 RADIUS_M = 50
+REPORT_RADIUS_M = 100
 MAX_REPORTS = 5
 MAX_JOBS = 8
 REOPEN_LIMIT = 2

@@ -39,6 +39,7 @@ from config import (
     DISTRICT_LAT,
     HOURS,
     RADIUS_M,
+    REPORT_RADIUS_M,
     MAX_REPORTS,
     MAX_JOBS,
     REOPEN_LIMIT,
@@ -287,6 +288,23 @@ def location():
     return cat, lat, lon
 
 
+def verify_proximity(lat, lon):
+    # One recent browser fix, used for this submission only. Never persist it.
+    y, x, accuracy, stamp = (
+        request.form.get(k, type=float)
+        for k in ("deviceLat", "deviceLon", "accuracy", "fixTime")
+    )
+    require(all(v is not None and math.isfinite(v) for v in (y, x, accuracy, stamp))
+            and -90 <= y <= 90 and -180 <= x <= 180
+            and 0 < accuracy <= REPORT_RADIUS_M and -10 <= now() - stamp <= 60,
+            "Fresh precise location required", 400)
+    dy, dx = math.radians(y - lat), math.radians(x - lon)
+    h = (math.sin(dy / 2) ** 2 + math.cos(math.radians(y))
+         * math.cos(math.radians(lat)) * math.sin(dx / 2) ** 2)
+    require(h <= math.sin((REPORT_RADIUS_M + 1e-7) / (2 * 6371000)) ** 2,
+            "Report must be within 100 m of your location", 400)
+
+
 def near(cat, lat, lon):
     result = []
     for r in sql(
@@ -372,6 +390,7 @@ def create():
     role("Resident")
     cat, lat, lon = location()
     if request.path == "/api/reports":
+        verify_proximity(lat, lon)
         district = "North" if lat >= DISTRICT_LAT else "South"
         require(field("district") == district, "District does not match location", 400)
     matches = near(cat, lat, lon)
@@ -639,7 +658,7 @@ def public():
 @app.get("/api/me")
 def me():
     u = g.user
-    data = dict(depts=DEPTS, districts=DISTRICTS, districtLat=DISTRICT_LAT, staffGroups=STAFF_GROUPS)
+    data = dict(depts=DEPTS, districts=DISTRICTS, districtLat=DISTRICT_LAT, reportRadius=REPORT_RADIUS_M, staffGroups=STAFF_GROUPS)
     if not u:
         return data
     uid = u["id"]
