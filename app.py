@@ -868,6 +868,34 @@ def export():
 OPEN = ("Submitted", "Assigned", "In progress")
 
 
+
+def dispatch_demo(stage, ar):
+    """Replay the real dispatch checks against an isolated, unassigned report."""
+    duration = DISPATCH_SECONDS
+    warning = round(duration * WARN_FRACTION)
+    times = [0, warning - 1, warning, duration, duration + 1, duration + 61]
+    elapsed = times[stage]
+    with app.app_context(), closing(sqlite3.connect(":memory:")) as db:
+        db.row_factory = sqlite3.Row
+        db.execute("pragma foreign_keys=on")
+        db.executescript((ROOT / "schema.sql").read_text(encoding="utf8"))
+        g.db = db
+        start = now() - elapsed
+        db.executemany("insert into users(role,verified) values (?,1)",
+                       [(role,) for role in ("Dispatcher", "Supervisor", "Admin")])
+        db.execute("insert into reports(id,status,created) values(1,'Submitted',?)", (start,))
+        for offset in times[:stage + 1]:
+            check_dispatch(report(1), start + offset)
+        counts = dict(db.execute(
+            "select u.role,count(*) from notices n join users u on u.id=n.user group by u.role"
+        ))
+        overdue = dispatch_state(start, start + elapsed) == "overdue"
+    clocks = [f"{n//3600:02d}:{n//60%60:02d}:{n%60:02d}" for n in times]
+    return render_template("sla_demo.html", dispatch=True, ar=ar, stage=stage,
+                           clocks=clocks, counts=counts, overdue=overdue,
+                           progress=min(100, 100 * elapsed / duration))
+
+
 @app.get("/sla-demo")
 def sla_demo():
     from config import HOURS, WARN_FRACTION, staff_name, DEPTS, STAFF_GROUPS
@@ -878,6 +906,8 @@ def sla_demo():
         abort(400)
     ar = request.args.get("lang", "ar") != "en"
     lang = "ar" if ar else "en"
+    if request.args.get("mode") == "dispatcher":
+        return dispatch_demo(stage, ar)
     categories = {dept:category for category,dept in DEPTS.items()}
     groups = {dept:[] for dept in categories}
     for row in rows("select id,department from crews order by id"):

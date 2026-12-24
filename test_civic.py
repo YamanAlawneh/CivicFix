@@ -794,3 +794,24 @@ def test_camera_upload(fmt):
     assert create(original=(buf, "camera." + fmt.lower())).status_code == 201
     with Image.open(io.BytesIO(get("original/1").data)) as saved:
         assert saved.format == "JPEG" and max(saved.size) <= 1800
+
+
+@pytest.mark.parametrize("sub", ["admin", "supervisor"])
+def test_dispatch_demo(sub):
+    create()
+    url = "/sla-demo?mode=dispatcher"
+    for other in ("1", "crew1", "dispatcher"):
+        who(other)
+        assert c.get(url).status_code == 403
+    who(sub)
+    before = me(), get("dispatch").json
+    for lang in ("ar", "en"):
+        for stage, expected in enumerate(["000", "000", "100", "100", "111", "111"]):
+            page = c.get(f"{url}&lang={lang}&step={stage}")
+            assert page.status_code == 200
+            assert "".join(re.findall(r'id="count-\w+">(\d+)', page.text)) == expected
+            assert page.text.count("mode=dispatcher&amp;step=") == 8
+            assert "00:24:00" in page.text and "00:30:01" in page.text
+            assert "sla_picker.js" not in page.text
+    assert c.get(url + "&step=6").status_code == 400
+    assert (me(), get("dispatch").json) == before
